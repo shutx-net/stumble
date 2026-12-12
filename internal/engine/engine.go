@@ -118,6 +118,10 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 			return nil, fmt.Errorf("read %s: %w", docPath, err)
 		}
 		doc := markdown.Parse(docPath, src)
+		if !cfg.InlineReferences(docPath) {
+			// Inline code is not extracted: it is neither checked nor counted.
+			doc.CodeSpans = nil
+		}
 		docs.parsed[docPath] = doc
 		out.Documents[docPath] = doc
 		checkLinks(doc, docs, cfg, report)
@@ -314,6 +318,14 @@ func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, repo
 	var order []string
 	for _, l := range doc.Links {
 		outcome, anchorFile := resolveLink(doc.Path, l.Dest, l.IsAutoLink, docs)
+		if doc.IgnoreFile || l.Suppressed || cfg.Ignored(doc.Path, l.Dest) {
+			// A suppressed link is counted when it would have been checked;
+			// URLs and skipped paths are dropped silently.
+			if outcome == linkOK || outcome == linkBroken || outcome == linkBrokenAnchor {
+				report.Suppressed++
+			}
+			continue
+		}
 		switch outcome {
 		case linkURL:
 			report.Skipped.URL++
@@ -354,4 +366,10 @@ func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, repo
 		}
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
+}
+
+// spanSuppressed reports whether a code span is suppressed by a marker, an
+// ignore-file marker or an [[ignore]] rule.
+func spanSuppressed(doc *markdown.Document, cfg *config.Config, sp markdown.CodeSpan) bool {
+	return doc.IgnoreFile || sp.Suppressed || cfg.Ignored(doc.Path, sp.Text)
 }

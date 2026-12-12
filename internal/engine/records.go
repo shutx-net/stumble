@@ -20,6 +20,10 @@ type RecordStatus struct {
 	Appears bool
 	// Line is the line of the first code span with the record's text.
 	Line int
+	// Suppressed is true when every span with the record's text is
+	// suppressed: the text is still present, so the record is kept, but it is
+	// not judged.
+	Suppressed bool
 	// Gone is true when the recorded target no longer exists. Incomplete is
 	// true when that cannot be told because the analysis of the target's
 	// language is missing, partial or failed.
@@ -43,13 +47,19 @@ func judgeRecords(out *Output, cfg *config.Config) {
 		if doc != nil && !seen[key] {
 			seen[key] = true
 			for _, sp := range doc.CodeSpans {
-				if sp.Text == rec.Text {
-					st.Appears, st.Line = true, sp.Line
-					break
+				if sp.Text != rec.Text {
+					continue
 				}
+				st.Appears = true
+				if spanSuppressed(doc, cfg, sp) {
+					st.Suppressed = true
+					continue
+				}
+				st.Suppressed, st.Line = false, sp.Line
+				break
 			}
 		}
-		if st.Appears {
+		if st.Appears && !st.Suppressed {
 			st.Gone, st.Incomplete = targetGone(out, rec)
 			if st.Gone {
 				st.Candidate = candidateFor(out, rec)

@@ -61,6 +61,18 @@ stale_both = "warning"
 unreviewed_link = "notice"
 analysis_incomplete = "warning"
 
+# Change logs and ADRs name removed files and symbols on purpose: stop
+# extracting inline-code references there (Markdown links are still checked).
+# [[overrides]]
+# documents = ["CHANGELOG.md", "docs/adr/**"]
+# inline_references = "off"
+
+# Suppress one reference (code span text or link destination as written) in
+# one document.
+# [[ignore]]
+# document = "docs/tutorial.md"
+# reference = "src/plugins/my_plugin.py"
+
 [policy]
 # "check" exits with 1 when a diagnostic has at least this severity
 # ("error", "warning" or "notice").
@@ -100,8 +112,25 @@ type Analyzer struct {
 	Required bool
 }
 
+// IgnoreRule is one [[ignore]] table: the reference text Reference is not
+// checked in the documents matching the glob Document.
+type IgnoreRule struct {
+	Document  string
+	Reference string
+}
+
+// Override is one [[overrides]] table.
+type Override struct {
+	Documents []string
+	// InlineReferences is "on" or "off".
+	InlineReferences string
+}
+
 // Config is the validated configuration.
 type Config struct {
+	Ignore    []IgnoreRule
+	Overrides []Override
+
 	Version   int
 	Scan      ScanConfig
 	Analyzers map[string]Analyzer
@@ -109,6 +138,29 @@ type Config struct {
 	// drops the rule.
 	Severities map[string]diag.Severity
 	FailOn     diag.Severity
+}
+
+// Ignored reports whether an [[ignore]] rule matches the reference text in
+// the document.
+func (c *Config) Ignored(doc, ref string) bool {
+	for _, r := range c.Ignore {
+		if r.Reference == ref && Match(r.Document, doc) {
+			return true
+		}
+	}
+	return false
+}
+
+// InlineReferences reports whether inline code is extracted from the
+// document. The last matching [[overrides]] table wins; the default is on.
+func (c *Config) InlineReferences(doc string) bool {
+	on := true
+	for _, o := range c.Overrides {
+		if matchAny(o.Documents, doc) {
+			on = o.InlineReferences != "off"
+		}
+	}
+	return on
 }
 
 // Severity returns the configured severity of a rule.
@@ -141,8 +193,16 @@ type rawConfig struct {
 		Exclude   []string `toml:"exclude"`
 	} `toml:"scan"`
 	Analyzers map[string]rawAnalyzer `toml:"analyzers"`
-	Checks    map[string]string      `toml:"checks"`
-	Policy    struct {
+	Ignore    []struct {
+		Document  *string `toml:"document"`
+		Reference *string `toml:"reference"`
+	} `toml:"ignore"`
+	Overrides []struct {
+		Documents        []string `toml:"documents"`
+		InlineReferences *string  `toml:"inline_references"`
+	} `toml:"overrides"`
+	Checks map[string]string `toml:"checks"`
+	Policy struct {
 		FailOn string `toml:"fail_on"`
 	} `toml:"policy"`
 }
@@ -251,6 +311,35 @@ func parse(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("checks.%s: unknown severity %q (want error, warning, notice or off)", k, raw.Checks[k])
 		}
 		cfg.Severities[rule] = sev
+	}
+
+	for i, r := range raw.Ignore {
+		name := fmt.Sprintf("ignore[%d]", i+1)
+		if r.Document == nil || r.Reference == nil {
+			return nil, fmt.Errorf("%s: document and reference are both required", name)
+		}
+		if *r.Reference == "" {
+			return nil, fmt.Errorf("%s.reference must not be empty", name)
+		}
+		if err := ValidatePattern(*r.Document); err != nil {
+			return nil, fmt.Errorf("%s.document: %w", name, err)
+		}
+		cfg.Ignore = append(cfg.Ignore, IgnoreRule{Document: *r.Document, Reference: *r.Reference})
+	}
+	for i, o := range raw.Overrides {
+		name := fmt.Sprintf("overrides[%d]", i+1)
+		if len(o.Documents) == 0 {
+			return nil, fmt.Errorf("%s.documents is required and must not be empty", name)
+		}
+		for _, p := range o.Documents {
+			if err := ValidatePattern(p); err != nil {
+				return nil, fmt.Errorf("%s.documents: %w", name, err)
+			}
+		}
+		if o.InlineReferences == nil || (*o.InlineReferences != "on" && *o.InlineReferences != "off") {
+			return nil, fmt.Errorf("%s.inline_references: required, want \"on\" or \"off\"", name)
+		}
+		cfg.Overrides = append(cfg.Overrides, Override{Documents: o.Documents, InlineReferences: *o.InlineReferences})
 	}
 
 	cfg.FailOn = diag.Error

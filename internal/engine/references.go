@@ -55,6 +55,14 @@ func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Confi
 	var order []*Reference
 	for _, sp := range doc.CodeSpans {
 		c := reference.Classify(sp.Text, doc.Path, idx)
+		if spanSuppressed(doc, cfg, sp) {
+			// Dropped before resolution; counted when it would have been a
+			// reference. It is not recorded and not an unreported identifier.
+			if c.Skip == "" && c.Form != reference.FormNone {
+				report.Suppressed++
+			}
+			continue
+		}
 		switch c.Skip {
 		case reference.SkipURL:
 			report.Skipped.URL++

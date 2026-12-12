@@ -23,6 +23,9 @@ type Link struct {
 	IsImage bool
 	// IsAutoLink marks <...> autolinks, which are always URLs.
 	IsAutoLink bool
+	// Suppressed is true when the block holding the link follows a
+	// stumble-ignore marker.
+	Suppressed bool
 }
 
 // CodeSpan is an inline code span of a document.
@@ -34,12 +37,17 @@ type CodeSpan struct {
 	Line int
 	// Section is the ID of the section the span is in.
 	Section string
+	// Suppressed is true when the block holding the span follows a
+	// stumble-ignore marker.
+	Suppressed bool
 }
 
 // Document is a parsed Markdown file.
 type Document struct {
 	Path  string
 	Links []Link
+	// IgnoreFile is true when a top-level stumble-ignore-file marker exists.
+	IgnoreFile bool
 	// CodeSpans lists the inline code spans in source order, except those
 	// inside link or image text: the link itself is the reference there.
 	CodeSpans []CodeSpan
@@ -63,13 +71,23 @@ func Parse(path string, src []byte) *Document {
 	doc := &Document{Path: path}
 	autoFrom := 0 // autolinks have no text segment: search for them in document order
 	inLink := 0
+	suppressed := 0
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
+			if followsMarker(n, src) {
+				suppressed--
+			}
 			switch n.(type) {
 			case *ast.Link, *ast.Image:
 				inLink--
 			}
 			return ast.WalkContinue, nil
+		}
+		if followsMarker(n, src) {
+			suppressed++
+		}
+		if b, ok := n.(*ast.HTMLBlock); ok && n.Parent() == root && markerOf(b, src) == markerFile {
+			doc.IgnoreFile = true
 		}
 		switch n := n.(type) {
 		case *ast.CodeSpan:
@@ -77,6 +95,8 @@ func Parse(path string, src []byte) *Document {
 				doc.CodeSpans = append(doc.CodeSpans, CodeSpan{
 					Text: strings.TrimSpace(codeSpanText(n, src)),
 					Line: lines.line(offsetOf(n, src)),
+
+					Suppressed: suppressed > 0,
 				})
 			}
 		case *ast.Link:
@@ -84,6 +104,8 @@ func Parse(path string, src []byte) *Document {
 			doc.Links = append(doc.Links, Link{
 				Dest: string(n.Destination),
 				Line: lines.line(offsetOf(n, src)),
+
+				Suppressed: suppressed > 0,
 			})
 		case *ast.Image:
 			inLink++
@@ -91,6 +113,8 @@ func Parse(path string, src []byte) *Document {
 				Dest:    string(n.Destination),
 				Line:    lines.line(offsetOf(n, src)),
 				IsImage: true,
+
+				Suppressed: suppressed > 0,
 			})
 		case *ast.AutoLink:
 			dest := string(n.URL(src))
@@ -106,6 +130,7 @@ func Parse(path string, src []byte) *Document {
 				Dest:       dest,
 				Line:       lines.line(off),
 				IsAutoLink: true,
+				Suppressed: suppressed > 0,
 			})
 		}
 		return ast.WalkContinue, nil
@@ -116,6 +141,39 @@ func Parse(path string, src []byte) *Document {
 	}
 	doc.anchors = computeAnchors(root, src)
 	return doc
+}
+
+const (
+	markerNone = iota
+	markerNext
+	markerFile
+)
+
+// markerOf classifies an HTML block as a suppression marker. The block must
+// hold nothing but the comment.
+func markerOf(b *ast.HTMLBlock, src []byte) int {
+	var sb strings.Builder
+	for i := 0; i < b.Lines().Len(); i++ {
+		seg := b.Lines().At(i)
+		sb.Write(seg.Value(src))
+	}
+	switch strings.Join(strings.Fields(sb.String()), " ") {
+	case "<!-- stumble-ignore -->":
+		return markerNext
+	case "<!-- stumble-ignore-file -->":
+		return markerFile
+	}
+	return markerNone
+}
+
+// followsMarker reports whether the block n directly follows a
+// stumble-ignore marker.
+func followsMarker(n ast.Node, src []byte) bool {
+	if n.Type() != ast.TypeBlock {
+		return false
+	}
+	b, ok := n.PreviousSibling().(*ast.HTMLBlock)
+	return ok && markerOf(b, src) == markerNext
 }
 
 // sectionAt returns the ID of the section that contains the line.
