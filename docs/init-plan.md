@@ -907,7 +907,7 @@ body_digest = "sha256:<body-digest>"
 
 ## 12. CLI design
 
-以下は予定するインターフェースである。`status` と `context` の最終的な出力は §12.1 と §13.2 に記す。
+以下のうち、Phase 2 と記したコマンド（`check --base`、`migrate`、`adopt`）を除くすべては Phase 1 で実装済みである。Phase 2 のコマンドはまだ利用できない。`status` と `context` の最終的な出力は §12.1 と §13.2 に記す。
 
 ```bash
 stumble init
@@ -1073,6 +1073,8 @@ JSON は安定したスキーマを用意し、将来的に SARIF 出力を追�
 - `summary.unreported_bare_identifiers` は、個別には通知しない単独の識別子（§7）の件数で、曖昧なもの（`ambiguous`）と未解決のもの（`unresolved`）の、文書とテキストの組の数である。常に出力し、0 もありうる。このキーは作業項目 5 で加えたもので、`schema_version` は変えない。
 - `analyzers` は `{name, mode, status}` の配列（アナライザー名の昇順）、`diagnostics` は診断の配列で、どちらも空のときは `[]` とする。`mode` は実際に解析したモード、`status` は `complete`、`partial`、`failed`、または設定にあって登録されていない場合の `unavailable`。
 - 診断のキーは `rule`、`severity`（`error`、`warning`、`notice`）、`message`、`document`（`path`、`line`、`section`）、`analyzer`（文書の位置を持たない `ANALYSIS_INCOMPLETE` の対象アナライザー名）、`occurrences`、`link`、`reference`（`text`、`form`、`provenance`、`recorded`）、`target`（`id`、`path`、`line`）、`recorded_target`、`changed`、`candidates`、`links`。`rule`、`severity`、`message` 以外は、値があるときだけ出力する。
+- 型: `schema_version`、`summary` の件数、`document.line`、`target.line` は整数。`occurrences` は整数の配列。`changed`、`candidates`、`links` は文字列の配列。`recorded` は真偽値で、真のときだけ出力する。それ以外の値は文字列である。`changed` の要素は `signature` または `body`。
+- この項で示したスキーマは Phase 1 で確定し、ゴールデンテスト（`internal/acceptance/testdata/json/golden.json`）で固定している。
 - `occurrences` は、同じ原因の繰り返しのうち `document.line` 以外の行を昇順に並べる。同じ文書内の同じリンク先の繰り返しは一つの診断に集約する。
 - 診断は、文書パス、行、rule、リンク、参照テキストの順に整列する。同じ入力から常に同じ出力が得られる。
 - 互換性の規則: 項目の追加は `schema_version` を変えない。既存の項目の削除、型や意味の変更は `schema_version` を上げる。利用者は未知のキーを無視する。
