@@ -59,8 +59,28 @@ func (r *Report) Summary() string {
 // RenderText writes the human output (init-plan §12.1).
 func RenderText(w io.Writer, r *Report) error {
 	var b strings.Builder
-	for i := range r.Diagnostics {
-		d := &r.Diagnostics[i]
+	writeDiagnostics(&b, r.Diagnostics)
+	if len(r.Diagnostics) == 0 {
+		b.WriteString("No problems found.\n\n")
+	}
+	b.WriteString(r.Summary())
+	b.WriteByte('\n')
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// RenderDiagnostics writes the diagnostics in the form of RenderText, without
+// the summary line, each followed by a blank line.
+func RenderDiagnostics(w io.Writer, ds []Diagnostic) error {
+	var b strings.Builder
+	writeDiagnostics(&b, ds)
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func writeDiagnostics(b *strings.Builder, ds []Diagnostic) {
+	for i := range ds {
+		d := &ds[i]
 		line := fmt.Sprintf("%-8s%-16s  %s", d.Severity.Label(), d.Rule, location(d))
 		b.WriteString(strings.TrimRight(line, " "))
 		b.WriteByte('\n')
@@ -80,13 +100,6 @@ func RenderText(w io.Writer, r *Report) error {
 		}
 		b.WriteByte('\n')
 	}
-	if len(r.Diagnostics) == 0 {
-		b.WriteString("No problems found.\n\n")
-	}
-	b.WriteString(r.Summary())
-	b.WriteByte('\n')
-	_, err := io.WriteString(w, b.String())
-	return err
 }
 
 type jsonTool struct {

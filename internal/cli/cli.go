@@ -48,6 +48,8 @@ var commands = []command{
 	{name: "discover", summary: "list the references found in documents and how they resolve (writes nothing)", needsRoot: true, run: runDiscover},
 	{name: "record", summary: "record uniquely resolved references in baseline.lock (--update retargets moved ones)", needsRoot: true, run: runRecord},
 	{name: "accept", summary: "accept the reviewed state of named links in baseline.lock (--section for changed sections)", needsRoot: true, run: runAccept},
+	{name: "status", summary: "show unrecorded references, unreviewed links and files no analyzer covers (writes nothing)", needsRoot: true, run: runStatus},
+	{name: "context", summary: "show the sections and diagnostics related to source files or symbols (writes nothing)", needsRoot: true, run: runContext},
 	{name: "check", summary: "check documentation references (writes nothing)", needsRoot: true, run: runCheck},
 }
 

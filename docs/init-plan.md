@@ -907,7 +907,7 @@ body_digest = "sha256:<body-digest>"
 
 ## 12. CLI design
 
-以下は予定するインターフェースであり、現時点で利用可能なコマンドではない。
+以下は予定するインターフェースである。`status` と `context` の最終的な出力は §12.1 と §13.2 に記す。
 
 ```bash
 stumble init
@@ -986,6 +986,22 @@ ERROR   BROKEN_REFERENCE  docs/guide.md:3
 1 error, 0 warnings, 0 notices; 0 suppressed, 0 skipped, 0 unreported bare identifiers
 ```
 
+- **`status`**（作業項目 9）: `status` は引数を取らず、ファイルを書き込まない。`check` と同じ一度の実行結果から、次の件数を `ラベル: 件数` の行で、この順に出す（入れ子の項目は 2 スペースでインデントする）。
+  - `documents`: 走査した Markdown 文書の数。
+  - `sections`: セクションの総数。内訳として `trackable` と `untrackable`。
+  - `references`: インラインコードから推定した参照（文書とテキストの組）。`recorded`（`baseline.lock` に記録済みで、解決先が現存するもの）、`unrecorded`（解決できたが未記録のもの）、`unresolved`（解決できない未記録のもの。対応するアナライザーがない参照を含む）、`ambiguous`（候補が複数ある未記録のもの）、`broken`（記録済みだが解決先が消えたもの）。個別には通知しない単独の識別子は、ここには数えない。
+  - `unreported bare identifiers`: `ambiguous` と `unresolved`（§7、`check` の集計行と同じ数）。
+  - `suppressed`: 抑制した参照の数（§10.1）。
+  - `skipped`: 検査しなかったインラインコードとリンクの数。内訳として `outside repository`、`URLs`、`excluded`。
+  - `links`: `links.toml` のリンク。`accepted`（承認済みで変更なし）、`unreviewed`、`stale`（`STALE_CODE`、`STALE_DOCUMENT`、`STALE_BOTH` の合計）、`broken`、`incomplete`（解析が不完全で検査できないもの）。
+  - `analyzers`: アナライザーごとに `<name>: mode=<モード> status=<状態> symbols=<n>`。設定にあって登録されていないものは `status=unavailable`。
+  - `files without analyzer`: どのアナライザーも対象にしない拡張子のファイルの数と、拡張子ごとの内訳（件数の降順、同数は拡張子の昇順。拡張子のないファイルは `(none)`）。Markdown 文書は数えない。
+  終了コードは、成功で `0`、設定・実行エラーで `2`。診断の有無で `1` にはしない。
+- **`context`**（作業項目 9）: `context <path-or-symbol-id>... [--format text|json]`（既定は `text`）。引数には、走査したリポジトリ内のファイルのパス（リポジトリルートからの相対パス）かシンボル ID を一つ以上渡す。ファイルを渡すと、そのファイルのシンボル（定義がそのファイルにあるもの）も対象になる。ファイルを書き込まない。引数がない、走査していないパス、未知のシンボル ID、未知の `--format` は使い方のエラーで、終了コード `2`。それ以外は `0`（診断があっても `1` にはしない）。
+  - 関連するセクション: 対象のファイルまたはシンボルを指す参照を持つセクション。参照は、インラインコードの参照（記録済みのもの、または現在そこに解決されるもの）、ファイルへの Markdown リンク、`links.toml` のリンク（対象がシンボル）の三種類である。抑制した参照とリンクは含めない。
+  - 関連する診断: 関連するセクションの範囲にある診断、関連するリンクの診断、対象（ファイル、シンボル）を解決先・記録された解決先・候補とする診断、対象のファイル自体の診断。
+  - テキスト出力: セクションごとに `<セクション ID>  (<path>:<開始行>-<終了行>)` の行と、インデントした関係の行（`describes via link <リンク ID> (watch: signature)`、`references` に続けて参照テキスト（バッククォート付き）と ` at line N`、`links to <path> at line N`）を出す。続けて `Diagnostics:` の行と、`check` の人間向けの出力と同じ形式の診断（集計行なし）を出す。セクションは文書パス、開始行の順、関係は行、種類、テキストの順に整列する。
+
 ## 13. Git / CI / AI エージェント連携
 
 ### Git and CI
@@ -1060,6 +1076,45 @@ JSON は安定したスキーマを用意し、将来的に SARIF 出力を追�
 - `occurrences` は、同じ原因の繰り返しのうち `document.line` 以外の行を昇順に並べる。同じ文書内の同じリンク先の繰り返しは一つの診断に集約する。
 - 診断は、文書パス、行、rule、リンク、参照テキストの順に整列する。同じ入力から常に同じ出力が得られる。
 - 互換性の規則: 項目の追加は `schema_version` を変えない。既存の項目の削除、型や意味の変更は `schema_version` を上げる。利用者は未知のキーを無視する。
+
+### 13.2 `context` の JSON 出力
+
+`stumble context <path-or-symbol-id>... --format json` は、2 スペースでインデントした一つの JSON オブジェクトを書く。キーの規則と互換性の規則は §13.1 と同じである。
+
+```json
+{
+  "schema_version": 1,
+  "query": ["internal/storage/hash.go"],
+  "sections": [
+    {
+      "id": "docs/storage.md#storage/hash-algorithm",
+      "path": "docs/storage.md",
+      "start_line": 5,
+      "end_line": 12,
+      "relations": [
+        {
+          "kind": "describes",
+          "link": "storage-hash-algorithm",
+          "line": 5,
+          "target": "go:example.org/stumble/internal/storage:ComputeHash()."
+        },
+        {
+          "kind": "references",
+          "text": "ComputeHash()",
+          "line": 9,
+          "target": "go:example.org/stumble/internal/storage:ComputeHash()."
+        }
+      ]
+    }
+  ],
+  "diagnostics": []
+}
+```
+
+- `query` は引数を渡された順に並べた配列である。
+- `sections` は文書パス、開始行の順。各セクションは `id`、`path`、`start_line`、`end_line`、`relations` を持つ。
+- `relations` の `kind` は `describes`（`links.toml` のリンク。`link` にリンク ID、`line` にセクションの開始行、`target` にシンボル ID。監視対象があれば `watch` に配列で出す）、`references`（インラインコードの参照。`text` に参照テキスト、`line` に行、`target` に解決先のシンボル ID またはパス）、`link`（Markdown リンク。`text` にリンク先の記述、`line` に行、`target` にリンク先のパス）のいずれか。`link` と `text` は値があるときだけ出力する。関係は `line`、`kind`、`text`、`target` の順に整列する。
+- `diagnostics` は §13.1 の診断オブジェクトと同じ形で、`check` と同じ順に並べる。空のときは `[]`。
 
 ### 導入の手順
 

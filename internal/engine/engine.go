@@ -64,6 +64,8 @@ type Output struct {
 	Records []RecordStatus
 	// Links is the evaluation of every link of links.toml, in file order.
 	Links []*LinkEval
+	// Files lists the scanned files of the repository, sorted.
+	Files []string
 }
 
 // Run scans the repository under root and checks the relative links of every
@@ -97,7 +99,7 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		return nil, err
 	}
 	report := &diag.Report{}
-	out := &Output{Report: report, Lock: lock}
+	out := &Output{Report: report, Lock: lock, Files: tree.Files}
 	if o.registry != nil {
 		settings := make(map[string]analyzer.Setting, len(cfg.Analyzers))
 		for name, a := range cfg.Analyzers {
@@ -372,4 +374,36 @@ func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, repo
 // ignore-file marker or an [[ignore]] rule.
 func spanSuppressed(doc *markdown.Document, cfg *config.Config, sp markdown.CodeSpan) bool {
 	return doc.IgnoreFile || sp.Suppressed || cfg.Ignored(doc.Path, sp.Text)
+}
+
+// LinkTargetPath returns the repository path a Markdown link written in the
+// document docPath points to, without fragment and query. ok is false for
+// URLs, same-document anchors, empty destinations and paths outside the
+// repository.
+func LinkTargetPath(docPath, dest string) (target string, ok bool) {
+	if strings.HasPrefix(dest, "//") || schemeRe.MatchString(dest) {
+		return "", false
+	}
+	p := dest
+	if i := strings.IndexByte(p, '#'); i >= 0 {
+		p = p[:i]
+	}
+	if i := strings.IndexByte(p, '?'); i >= 0 {
+		p = p[:i]
+	}
+	if p == "" {
+		return "", false
+	}
+	if decoded, err := url.PathUnescape(p); err == nil {
+		p = decoded
+	}
+	if strings.HasPrefix(p, "/") {
+		target = strings.TrimPrefix(path.Clean(p), "/")
+	} else {
+		target = path.Join(path.Dir(docPath), p)
+		if target == ".." || strings.HasPrefix(target, "../") {
+			return "", false
+		}
+	}
+	return target, target != "" && target != "."
 }
