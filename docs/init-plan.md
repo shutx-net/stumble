@@ -592,7 +592,7 @@ Phase 1 は永続インデックスを持たず、実行のたびにメモリ上
 
 ### Configuration example
 
-以下は提案中の設定形式であり、実装済みの仕様ではない。
+以下は Phase 1 の作業項目 1 で確定した設定形式である。`stumble init` はこの内容を `.stumble/config.toml` に書き出す。
 
 ```toml
 # .stumble/config.toml
@@ -600,7 +600,7 @@ version = 1
 
 [scan]
 documents = ["docs/**/*.md", "README.md", "CLAUDE.md", "AGENTS.md"]
-exclude = ["**/vendor/**", "**/node_modules/**", "**/generated/**"]
+exclude = ["**/.*/**", "**/vendor/**", "**/node_modules/**", "**/generated/**", "**/testdata/**"]
 
 [analyzers.go]
 mode = "syntactic"
@@ -618,6 +618,13 @@ unreviewed_link = "notice"
 analysis_incomplete = "warning"
 # orphaned_section = "warning"   # Phase 2
 
+[policy]
+fail_on = "error"
+```
+
+作業項目 8 で次のキーを追加する（提案であり、作業項目 1 の実装では未知のキーとして拒否される）。
+
+```toml
 # 変更履歴や ADR では、インラインコード由来の参照（パス・シンボル）を抽出しない。
 # Markdown リンクの検査は継続する。
 [[overrides]]
@@ -628,6 +635,40 @@ inline_references = "off"
 document = "docs/tutorial.md"
 reference = "src/plugins/my_plugin.py"
 ```
+
+#### 設定キー
+
+| キー | 型 | 既定値（省略時） | 意味 |
+|---|---|---|---|
+| `version` | 整数 | なし（必須） | 設定のスキーマ。`1` のみ受け付ける |
+| `scan.documents` | 文字列の配列 | `["docs/**/*.md", "README.md", "CLAUDE.md", "AGENTS.md"]` | 検査する文書のグロブ。空の配列は不可 |
+| `scan.exclude` | 文字列の配列 | `["**/.*/**", "**/vendor/**", "**/node_modules/**", "**/generated/**", "**/testdata/**"]` | 解析も検査もしないパスのグロブ。空の配列は「除外なし」を意味する |
+| `analyzers.<name>.mode` | 文字列 | `syntactic` | `syntactic` または `precise` |
+| `analyzers.<name>.required` | 真偽値 | `false` | `true` のアナライザーが失敗した場合は終了コード `2`（§10） |
+| `checks.<rule>` | 文字列 | §10 の既定の重大度 | 診断ごとの重大度。`error`、`warning`、`notice`、`off`。`off` の診断は出力しない |
+| `policy.fail_on` | 文字列 | `error` | この重大度以上の診断が一つでもあれば終了コード `1`。`error`、`warning`、`notice` |
+
+- 既定の `exclude` に `**/.*/**`（隠しディレクトリ）と `**/testdata/**` を含めるのは、隠しディレクトリの中にはツールが作るワークツリーのコピーがあり、`testdata` にはテスト用の固定入力があり、どちらも文書の検査対象ではないのに参照切れを大量に報告するためである。
+- 未知のキー、型の誤り、不正な値、TOML の構文エラーは、すべて終了コード `2` とし、標準エラーに `.stumble/config.toml` を名指しするメッセージを出す。
+- `checks.<rule>` のキーは診断の rule ID を小文字にしたもの（`broken_reference` など）である。
+
+#### グロブの意味
+
+`scan.documents` と `scan.exclude` のパターンは、すべての OS で同じ意味を持つ。
+
+- パターンはリポジトリルートからの相対パスで、区切りは `/` である。先頭の `/` は書けない（書くと設定エラー）。`README.md` はルート直下の `README.md` だけに一致し、サブディレクトリの同名ファイルには一致しない。
+- 大文字小文字を区別する。ファイルシステムが区別しない OS（macOS、Windows）でも変わらない。
+- `**` だけからなるセグメントは、0 個以上のセグメントに一致する。したがって `docs/**/*.md` は `docs/a.md` にも `docs/x/y/a.md` にも一致し、`**/vendor/**` は `vendor`、`vendor/a.go`、`a/vendor/b/c.go` に一致する。末尾の `**` も 0 個のセグメントに一致するため、`vendor/**` はディレクトリ `vendor` 自体にも一致する。
+- `*`、`?`、`[...]` は一つのセグメントの中だけで一致し、`/` には一致しない。`*` は `.` で始まる名前にも一致する。構文は Go の `path.Match` に従う。
+- `.gitignore` は読まない。
+
+#### スキャン範囲
+
+- Git や `.gitignore` に依存せず、ルート全体を歩く。
+- `.git` と `.stumble` は、どの階層にあっても常に対象外とする。
+- 除外パターンに一致するパスは、解析も検査もしない。除外されたディレクトリは中に入らない。文書から除外されたパスを指す参照は、検査せず「skipped」として件数に計上する。
+- シンボリックリンクのディレクトリは辿らない。
+- リンク先の存在は、走査で得たパスの集合との完全一致（大文字小文字を区別）で判定し、`stat` では判定しない。ファイルシステムの違いで診断が変わらないようにするためである。
 
 AI エージェント向けの指示ファイル（`CLAUDE.md`、`AGENTS.md` など）は、古い参照がエージェントの誤判断に直結するため、既定のスキャン対象に含める。
 
@@ -725,6 +766,23 @@ CLI の終了コードは次のような区別を想定する。
 
 警告で CI を失敗させるかはポリシーで設定可能にする。
 
+### 12.1 確定した規約（作業項目 1）
+
+- **ルート**: 作業ディレクトリ自身またはその祖先のうち、`.stumble/` ディレクトリを持つ最も近いものをリポジトリルートとする。`init` 以外のコマンドは、該当がなければ終了コード `2` で `stumble: no .stumble directory found in <dir> or any parent; run stumble init` を標準エラーに出す。
+- **`init`**: 作業ディレクトリに `.stumble/config.toml`（§11 の内容）だけを作成し、`Created .stumble/config.toml` と出力する。`links.toml` と `baseline.lock` は作らない。`.stumble/config.toml` がすでに存在する場合は、ファイルに触れず終了コード `2` で拒否する。
+- **`check`**: `check [--format text|json]`（既定は `text`）。ファイルを書き込まない。`--format` に未知の値を渡すと終了コード `2`。
+- **フラグ**: `-flag` と `--flag` のどちらも受け付け、位置引数の前後のどちらにも置ける（`accept <id> --doc-still-accurate`）。`--` 以降はすべて位置引数とする。
+- **終了コード**: `1` は、`[policy] fail_on` 以上の重大度の診断が一つでもあるとき。`2` は設定・使い方・実行時のエラー。重大度が `off` の診断は出力せず、終了コードにも影響しない。
+- **エラー表示**: エラーは `stumble: <message>` として標準エラーに出す。設定ファイルのエラーは `.stumble/config.toml` を名指しする。
+- **人間向けの出力**: 診断ごとに 1 行目を `%-8s%-16s  %s`（ラベル、rule ID、位置）で出す。ラベルは `ERROR`、`WARN`、`NOTICE`。位置は `path:line`、リンク診断ではリンク ID。続けて詳細の行を 8 桁のインデントで出し、診断の間を空行で区切る。同じ原因の繰り返しは `Also at lines 12, 30.`（1 件のときは `Also at line 12.`）の行にまとめる。最後に空行を置き、集計行 `N errors, N warnings, N notices; N suppressed, N skipped` を出す（1 件のときは単数形）。診断がなければ集計の前に `No problems found.` を出す。`skipped` は、URL、リポジトリの外、除外パスの参照の合計である。
+
+```text
+ERROR   BROKEN_REFERENCE  docs/guide.md:3
+        Link target `missing.md` does not exist.
+
+1 error, 0 warnings, 0 notices; 0 suppressed, 0 skipped
+```
+
 ## 13. Git / CI / AI エージェント連携
 
 ### Git and CI
@@ -748,6 +806,52 @@ documentation-drift:
 ```
 
 JSON は安定したスキーマを用意し、将来的に SARIF 出力を追加する。Stumble 自身は CI プラットフォームに依存しない。
+
+### 13.1 JSON 出力のスキーマ（schema_version 1）
+
+`stumble check --format json` は、2 スペースでインデントした一つの JSON オブジェクトと末尾の改行を標準出力に書く。キーは snake_case とし、空の任意項目は出力しない。
+
+```json
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "stumble",
+    "version": "0.1.0-dev"
+  },
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "notices": 0,
+    "suppressed": 0,
+    "skipped": {
+      "outside_repository": 0,
+      "url": 2,
+      "excluded": 0
+    }
+  },
+  "analyzers": [],
+  "diagnostics": [
+    {
+      "rule": "BROKEN_REFERENCE",
+      "severity": "error",
+      "message": "Link target `missing.md` does not exist.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 3
+      },
+      "occurrences": [
+        9
+      ]
+    }
+  ]
+}
+```
+
+- `analyzers` は `{name, mode, status}` の配列、`diagnostics` は診断の配列で、どちらも空のときは `[]` とする。
+- 診断のキーは `rule`、`severity`（`error`、`warning`、`notice`）、`message`、`document`（`path`、`line`、`section`）、`occurrences`、`link`、`reference`（`text`、`form`、`provenance`、`recorded`）、`target`（`id`、`path`、`line`）、`recorded_target`、`changed`、`candidates`、`links`。`rule`、`severity`、`message` 以外は、値があるときだけ出力する。
+- `occurrences` は、同じ原因の繰り返しのうち `document.line` 以外の行を昇順に並べる。同じ文書内の同じリンク先の繰り返しは一つの診断に集約する。
+- 診断は、文書パス、行、rule、リンク、参照テキストの順に整列する。同じ入力から常に同じ出力が得られる。
+- 互換性の規則: 項目の追加は `schema_version` を変えない。既存の項目の削除、型や意味の変更は `schema_version` を上げる。利用者は未知のキーを無視する。
 
 ### 導入の手順
 
