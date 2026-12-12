@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/shutx-net/stumble/internal/analyzer"
+	"github.com/shutx-net/stumble/internal/fingerprint"
 )
 
 // Name is the analyzer name and the language ID of its symbol IDs.
@@ -39,9 +40,11 @@ func (*Analyzer) Info() analyzer.Info {
 		Extensions: []string{".go"},
 		Modes:      []string{analyzer.ModeSyntactic},
 		Capabilities: analyzer.Capabilities{
-			SymbolIndex: true,
+			SymbolIndex:          true,
+			SignatureFingerprint: true,
+			BodyFingerprint:      true,
 		},
-		FingerprintSchemaVersion: 1,
+		FingerprintSchemaVersion: fingerprint.SchemaVersion,
 		ProtocolVersion:          analyzer.ProtocolVersion,
 	}
 }
@@ -56,6 +59,7 @@ func (*Analyzer) Analyze(ctx context.Context, req analyzer.Request) (analyzer.Re
 		fset:    token.NewFileSet(),
 		modules: map[string]*module{},
 		symbols: map[string]*analyzer.Symbol{},
+		digests: map[string]*variantDigests{},
 		broken:  map[string]bool{},
 	}
 	if err := a.analyze(files); err != nil {
@@ -73,8 +77,14 @@ type run struct {
 	broken  map[string]bool    // go.mod paths already reported
 
 	symbols     map[string]*analyzer.Symbol
+	digests     map[string]*variantDigests // symbol ID -> digests of its definitions
 	diagnostics []analyzer.Diagnostic
 	skipped     []analyzer.SkippedFile
+}
+
+// variantDigests collects the fingerprints of every definition of one symbol.
+type variantDigests struct {
+	signature, body []string
 }
 
 // module is a Go module root found through its go.mod.
@@ -198,7 +208,7 @@ func (a *run) analyzeDir(dir string, files []string, mod *module) error {
 			a.diagnostics = append(a.diagnostics, analyzer.Diagnostic{Path: f, Message: err.Error()})
 			continue
 		}
-		file, err := parser.ParseFile(a.fset, f, src, parser.ParseComments|parser.SkipObjectResolution)
+		file, err := parser.ParseFile(a.fset, f, normalizeNewlines(src), parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			a.diagnostics = append(a.diagnostics, analyzer.Diagnostic{Path: f, Message: firstLine(err.Error())})
 			continue
@@ -221,7 +231,14 @@ func (a *run) analyzeDir(dir string, files []string, mod *module) error {
 			a.skipped = append(a.skipped, analyzer.SkippedFile{Path: pf.path, Reason: analyzer.SkipForeignPackage})
 			continue
 		}
-		for _, d := range collect(a.fset, pf.file) {
+		decls, err := collect(a.fset, pf.file)
+		if err != nil {
+			// Never record a digest computed from a tree the serialization
+			// does not fully cover.
+			a.diagnostics = append(a.diagnostics, analyzer.Diagnostic{Path: pf.path, Message: err.Error()})
+			continue
+		}
+		for _, d := range decls {
 			a.add(d, pf.path, namespace, pkg)
 		}
 	}
@@ -238,6 +255,13 @@ func firstLine(s string) string {
 func (a *run) add(d decl, file, namespace, pkg string) {
 	id := Name + ":" + namespace + ":" + d.desc
 	def := analyzer.Definition{Path: file, Range: analyzer.Range{StartLine: d.start, EndLine: d.end}}
+	v := a.digests[id]
+	if v == nil {
+		v = &variantDigests{}
+		a.digests[id] = v
+	}
+	v.signature = append(v.signature, d.sig)
+	v.body = append(v.body, d.body)
 	if s, ok := a.symbols[id]; ok {
 		s.Definitions = append(s.Definitions, def)
 		return
@@ -267,7 +291,14 @@ func (a *run) result() analyzer.Result {
 	if len(a.diagnostics) > 0 {
 		res.Status = analyzer.StatusPartial
 	}
-	for _, s := range a.symbols {
+	for id, s := range a.symbols {
+		// One digest per kind over all definitions, so the result does not
+		// depend on which build variant the environment would select.
+		v := a.digests[id]
+		s.Fingerprints = map[string]string{
+			analyzer.FingerprintSignature: combineVariants(analyzer.FingerprintSignature, v.signature),
+			analyzer.FingerprintBody:      combineVariants(analyzer.FingerprintBody, v.body),
+		}
 		slices.SortFunc(s.Definitions, func(x, y analyzer.Definition) int {
 			if c := strings.Compare(x.Path, y.Path); c != 0 {
 				return c

@@ -190,8 +190,8 @@ func TestSymbolAttributes(t *testing.T) {
 		if s.Namespace != "example.org/app/storage" || s.PackageName != "storage" {
 			t.Errorf("%s: namespace=%q package=%q", tt.id, s.Namespace, s.PackageName)
 		}
-		if len(s.Fingerprints) != 0 {
-			t.Errorf("%s: fingerprints = %v, want none yet", tt.id, s.Fingerprints)
+		if len(s.Fingerprints) != 2 {
+			t.Errorf("%s: fingerprints = %v, want signature and body", tt.id, s.Fingerprints)
 		}
 	}
 }
@@ -201,8 +201,9 @@ func TestInfo(t *testing.T) {
 	if problems := analyzer.ValidateInfo(info); len(problems) > 0 {
 		t.Errorf("invalid info: %v", problems)
 	}
-	if !info.Capabilities.SymbolIndex || info.Capabilities.SignatureFingerprint || info.Capabilities.TypeResolution {
-		t.Errorf("capabilities = %+v", info.Capabilities)
+	if !info.Capabilities.SymbolIndex || !info.Capabilities.SignatureFingerprint || !info.Capabilities.BodyFingerprint ||
+		info.Capabilities.DependencyGraph || info.Capabilities.TypeResolution || info.FingerprintSchemaVersion != 1 {
+		t.Errorf("capabilities = %+v, schema %d", info.Capabilities, info.FingerprintSchemaVersion)
 	}
 	if info.Name != "go" || !slices.Equal(info.Modes, []string{analyzer.ModeSyntactic}) {
 		t.Errorf("info = %+v", info)

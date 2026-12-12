@@ -155,7 +155,13 @@ func TestAC23_BuildConstraintVariants(t *testing.T) {
 	if len(out.Analysis.Symbols) != 1 {
 		t.Fatalf("symbols = %+v, want one", out.Analysis.Symbols)
 	}
-	got, err := json.Marshal(out.Analysis.Symbols[0])
+	sym := out.Analysis.Symbols[0]
+	// Both variants feed the fingerprints (work item 4 checks their values).
+	if len(sym.Fingerprints) != 2 {
+		t.Errorf("fingerprints = %v, want signature and body", sym.Fingerprints)
+	}
+	sym.Fingerprints = nil
+	got, err := json.Marshal(sym)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +247,7 @@ func TestWorkItem3_AnalyzersList(t *testing.T) {
 	res := testkit.Run(t, dir, "analyzers", "list")
 	want := "go  0.1.0  mode=syntactic  required=true\n" +
 		"  languages=go  extensions=.go  fingerprint_schema=1\n" +
-		"  symbol_index=true signature_fingerprint=false body_fingerprint=false dependency_graph=false type_resolution=false\n"
+		"  symbol_index=true signature_fingerprint=true body_fingerprint=true dependency_graph=false type_resolution=false\n"
 	if res.Code != 0 || res.Stdout != want {
 		t.Errorf("exit %d, output:\n%s\nwant:\n%s", res.Code, res.Stdout, want)
 	}

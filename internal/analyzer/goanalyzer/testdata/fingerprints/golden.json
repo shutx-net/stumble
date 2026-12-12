@@ -1,0 +1,154 @@
+{
+  "go:example.org/fp/store:Block.": {
+    "body": "sha256:44aa366748a3259858ffd57304431a5ca123506cc5957b2a325bee85a8bb1f66",
+    "signature": "sha256:a23a3d8165dda1bcf4e7a53e33db0c111cb1722706aeb4baf396d695c4f0de40"
+  },
+  "go:example.org/fp/store:ComputeHash().": {
+    "body": "sha256:b0c0c5bf2940008e8876ad5d50fa83fe4816e3b7f2029936170c6c573f4a10dd",
+    "signature": "sha256:bba2c88e12032ee892da0524915d7a7507aa1ee3476facd1068d380a88a70fdf"
+  },
+  "go:example.org/fp/store:Version.": {
+    "body": "sha256:8545f10af665aada4a6b683372183e378245c918456c7dcbd0ddc89586e8a4c7",
+    "signature": "sha256:1d4cd92793bfb1ab881ff86473b28d69e25eb63fe7705772e226983f972e53f2"
+  },
+  "go:example.org/fp:Alias#": {
+    "body": "sha256:70ed362f1fb12f0a278c3ec05b65f0f2bce6c93c71ba5614574da8e2ad37b160",
+    "signature": "sha256:087c78f40ce924f57d0b0688504fa32bf56267798119a7e04ba1080424c4d9a8"
+  },
+  "go:example.org/fp:Banner.": {
+    "body": "sha256:d87cba2f64f5af2f76abc8ad190684b383b40f37c53be1ad4b51dd08498e56fe",
+    "signature": "sha256:0c34e33158039bc6f852442583a7622e5bbe48d371c833530c3df47c8753bc7f"
+  },
+  "go:example.org/fp:Callback().": {
+    "body": "sha256:0c3ebc16fe3442386d0d15a3ba420f51bbb29d20a3988aee0b056e23c5c5fb42",
+    "signature": "sha256:a5c2e07dd6291d0100cac96f9569c93f17d5f636abbdef541559e77af09f24fe"
+  },
+  "go:example.org/fp:Default.": {
+    "body": "sha256:efd83ea37b699fe1025e9992ab4e867b055dd017fd30fea0197a51042f0b69f2",
+    "signature": "sha256:1d4cd92793bfb1ab881ff86473b28d69e25eb63fe7705772e226983f972e53f2"
+  },
+  "go:example.org/fp:ErrNotFound.": {
+    "body": "sha256:229681d7f6b1591c761cff9717aafc88fc75d5b29f89551717196b1e8505407f",
+    "signature": "sha256:1d4cd92793bfb1ab881ff86473b28d69e25eb63fe7705772e226983f972e53f2"
+  },
+  "go:example.org/fp:Fast().": {
+    "body": "sha256:26f7f0d8fb378a083d5a50c6ea1d99eb5b4e9d1df571068c6feae3976773c661",
+    "signature": "sha256:f922ca93353fbc7d609143c8ab4f7b3533fb531a92b6b454ea9e6cfd1f8ca9c1"
+  },
+  "go:example.org/fp:Handler#": {
+    "body": "sha256:7780d5ceed61d76161fa3c8e1fb7c09395c7ed7d3b1bd57f6407ac828a8c9b37",
+    "signature": "sha256:5b8aa0feb8e3aa75058432c6b246c659fdd63604791fe89e7c111560815e5607"
+  },
+  "go:example.org/fp:Level#": {
+    "body": "sha256:32bb10257923af61a1658e34653fba8d5c62c36c9d4e01127b334616d135562d",
+    "signature": "sha256:8b862071dbda34db2e57474888d268c2aa05d6e9eee059900cc1444e0e7219c4"
+  },
+  "go:example.org/fp:LevelDebug.": {
+    "body": "sha256:caeb24eb0dde77893fc4fe94292cd475194151830c0d9533e3a72819948c0033",
+    "signature": "sha256:3f5607fb42573e8224c579f15174c45af417c57f8daff1c286cb677ecf0591b1"
+  },
+  "go:example.org/fp:LevelError.": {
+    "body": "sha256:19afb399bf6f3e12f84f50d41b435710b45304fc8aa04a3a2bc9c17636040789",
+    "signature": "sha256:3f5607fb42573e8224c579f15174c45af417c57f8daff1c286cb677ecf0591b1"
+  },
+  "go:example.org/fp:LevelInfo.": {
+    "body": "sha256:c1d5228c9020a8e385a6b5ed083a952fbdc80b2fde87967ea243e236c7f7e0a9",
+    "signature": "sha256:3f5607fb42573e8224c579f15174c45af417c57f8daff1c286cb677ecf0591b1"
+  },
+  "go:example.org/fp:LevelWarn.": {
+    "body": "sha256:f969eb1a353c6f7ebfa832c9aeca7b250d5f18c2b384fdbef49923d433f01356",
+    "signature": "sha256:3f5607fb42573e8224c579f15174c45af417c57f8daff1c286cb677ecf0591b1"
+  },
+  "go:example.org/fp:MaxSize.": {
+    "body": "sha256:404220f14ebcde9aab9af3b9de14bb0347259916cd9ee3d86adfdf60b0ff560e",
+    "signature": "sha256:0c34e33158039bc6f852442583a7622e5bbe48d371c833530c3df47c8753bc7f"
+  },
+  "go:example.org/fp:Number#": {
+    "body": "sha256:c0110a7d319bc41b259567107f4098f675e95c13abeeef1d39f7798a99fab3d6",
+    "signature": "sha256:6bc1a59076525b4b88f8f4a0c8d683ffafca18e0176038c3aa52eae3b8df2656"
+  },
+  "go:example.org/fp:Open().": {
+    "body": "sha256:57ebe10d4ae4d625ace3fcad3899e3a62482dbf912eca3312cda709c63196832",
+    "signature": "sha256:242052f2c9014feb63e95394d3cdf0839b84a1cd874095330ee33269629ef890"
+  },
+  "go:example.org/fp:Pair#": {
+    "body": "sha256:4cfdcf65d46e3d0fa7e1c506a879218e64bf145c34419392f5862d041f4f155c",
+    "signature": "sha256:6cb46f25e1ce826387dd1d65b3902d8637df1c0713dcd59bb7bee6cf1b950bf4"
+  },
+  "go:example.org/fp:Pair#Key.": {
+    "body": "sha256:4d136206ccbbc22b6974658d6e01e86d60cf908dc42fc4eacfeacf6d2e736224",
+    "signature": "sha256:2a0a4c8f2018c7e5bd3c63a9dc5c1bbfaeec91aea4fff38d42af7341270c08c7"
+  },
+  "go:example.org/fp:Pair#Swap().": {
+    "body": "sha256:c13b357af185a68558feb3d87e2b9919c724b0dd4a7df5f0400e3966554b7f44",
+    "signature": "sha256:5c8cfeb4bd632356a440a8aee3ca18b2808135310d9b67825b4584affd92622a"
+  },
+  "go:example.org/fp:Pair#Val.": {
+    "body": "sha256:fe2155a4d9055cfde52d4b4f8cb3c7cfcf2a4d67d837ad2941d9eeec7664f465",
+    "signature": "sha256:369fd003649ab4e8c39a3e3e7bc25210351f125e1824b2ec9048c7d327382f10"
+  },
+  "go:example.org/fp:Reader#": {
+    "body": "sha256:0d879bd4eacfade871afd5d745c0f9d57f10865303d41fefbf14087c9e7f5373",
+    "signature": "sha256:aabc31dfcd39e0730a0fe695ea875722e31b969acbf8d0c7f58087678da7af49"
+  },
+  "go:example.org/fp:Reader#Read().": {
+    "body": "sha256:a1e9bf59d0931b39b8913d492a1615f4123840534ab8eb472fb9eaf99969acb0",
+    "signature": "sha256:5f7a9ad6e81fa10303387975d0466f6283c99299defc9bec776aff783eef2baa"
+  },
+  "go:example.org/fp:Reader#flush().": {
+    "body": "sha256:4adc2fb35134175abdf526c7fe399494f7cb37d4389c1108ff13f660147e7812",
+    "signature": "sha256:2874c9fecb99c31352f0a9e587f394a884db35b3ca617490a04727e78ed45232"
+  },
+  "go:example.org/fp:Run().": {
+    "body": "sha256:d5ee811feddeace03a7e02186971421e25f822617fe548a66c64689d5b80ed8f",
+    "signature": "sha256:6f949468375319596f9da8ebacb11b6a6d9b09048012fce54c3f1609298967da"
+  },
+  "go:example.org/fp:Store#": {
+    "body": "sha256:7e0734c8c61311121c24f3ef552596499751cc5aebf054dfcbe99ba067d29e91",
+    "signature": "sha256:70eaf6e81cb2ae5c64b4ede6e29268b7608aaa08741432915ad310d68512ffaf"
+  },
+  "go:example.org/fp:Store#Get().": {
+    "body": "sha256:6143fd687b1482d260af71eb11beb70c6b9e7ea79e9f8a8e7a05f7b0fc65de9e",
+    "signature": "sha256:ae0fb8ee10fdc66335106b4605243cf601c8b644f772eb7740df5afff88df07a"
+  },
+  "go:example.org/fp:Store#Put().": {
+    "body": "sha256:b90e13ef63e3c3ae6fa71e28d2950a9a4a805f9ec9742d0161bb3e06f76a2f7d",
+    "signature": "sha256:c0fb011d2800d4491b18368d68ee4cb1c7b0a42b598a3d3d81221e164e4c5cd5"
+  },
+  "go:example.org/fp:Store#Reader.": {
+    "body": "sha256:2607a5584f3fe313a6e93d4c56cf5371a20aab02a0addf08c4911b62e2014c4f",
+    "signature": "sha256:6c8641b1697c8e0dacf84213b23bae6a9944e265d992726962af3db969e3b385"
+  },
+  "go:example.org/fp:Store#Root.": {
+    "body": "sha256:f10f702196a0e3cc93b1ee75bff7282e88dd3a70d7681bb89c40591ca711052e",
+    "signature": "sha256:6be6efbf0e6c095b0ddce2f8d2f12618dd0a29aa8da839eaec929e7c02308732"
+  },
+  "go:example.org/fp:Store#cache.": {
+    "body": "sha256:1d330a32cae46fbc2f36dae1ad66e74d84fe9ddcde7bfe9f82a7d9fe76d6144d",
+    "signature": "sha256:3e9a25859177844dab0d3dbdc3bf8ecd2917e6a6a3e723861fe300678ce9e27a"
+  },
+  "go:example.org/fp:Store#size.": {
+    "body": "sha256:2654cbd8198e1cffd48eab30f3410759514c11855fea2ada0d665b0d657e54fe",
+    "signature": "sha256:cbf5b43dae90bb6ea130a24972b9774923564e6390d2ebaa8927e71aac4f1cff"
+  },
+  "go:example.org/fp:Sum().": {
+    "body": "sha256:f30c534f6a17985464f4b1466ec94b8a6f46c1fed4a9c165d35486fe0fc0e62d",
+    "signature": "sha256:1607495270d5d2c9c0634ee80f699e22a1d81f736c1d806cc44788ec71a053b3"
+  },
+  "go:example.org/fp:counter.": {
+    "body": "sha256:82056bfe0ae7dde7efc525908ed3e4a6be1272001cb25c9164c4acf2d317259a",
+    "signature": "sha256:45d42d81417c456743a1fab057993bbd5672cc13683ced4faa3da8e928bca6f7"
+  },
+  "go:example.org/fp:first.": {
+    "body": "sha256:f75ccca9df898579a16ae88ad8d64a1a5906b3f60d507adb1924469132522623",
+    "signature": "sha256:1d4cd92793bfb1ab881ff86473b28d69e25eb63fe7705772e226983f972e53f2"
+  },
+  "go:example.org/fp:second.": {
+    "body": "sha256:015f83c9c7a42a6e1ec12dee9caf629ac18e66c0965ba71fc2dbea29a982043f",
+    "signature": "sha256:1d4cd92793bfb1ab881ff86473b28d69e25eb63fe7705772e226983f972e53f2"
+  },
+  "go:example.org/fp:split().": {
+    "body": "sha256:bf463b95023f8917b71ff6ac31e1a396c8733c764ef25a30a3a59ceb56d5065d",
+    "signature": "sha256:28fa2647f9f401f2e0c8b0accd588eb4443d053e34d2dd0a34c52a72c10ddd84"
+  }
+}
