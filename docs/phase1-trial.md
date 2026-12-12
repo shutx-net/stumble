@@ -2,11 +2,7 @@
 
 [`init-plan.md`](init-plan.md) §16 が求める試験運用の結果を記録する。実リポジトリ（whiteroom、caddy）の複製に Phase 1 の Stumble をかけ、誤検知、見逃し、手動承認の負担、解析時間を測った。AST の変更と実際の仕様乖離は別の指標として扱う。あわせて §3.3 の特徴を評価し、Phase 2 への設計変更案をまとめる。
 
-数値はすべて、本書 §12 に挙げるコマンドの出力から転記した。出力は次のディレクトリにあり、リポジトリには含めない（以下、`$T` と書く）。
-
-```text
-$T = /tmp/claude-1000/-home-shutx-github-stumble/e9412c60-6009-4de8-a99a-2c3b63a931bd/scratchpad/trial
-```
+数値はすべて、本書 §12 に挙げるコマンドの出力から転記した。出力は作業用のディレクトリに置き、リポジトリには含めない（以下、そのディレクトリを `$T` と書く）。
 
 この文書の「評価」と「提案」は試験運用の結果に基づく判断であり、設計の確定は `init-plan.md` に反映したものに限る（§11）。
 
@@ -34,7 +30,7 @@ $T = /tmp/claude-1000/-home-shutx-github-stumble/e9412c60-6009-4de8-a99a-2c3b63a
 
 | 項目 | whiteroom | caddy |
 |---|---|---|
-| 元のリポジトリ | `/home/shutx/github/whiteroom` | `/home/shutx/github/caddy` |
+| 元のリポジトリ | [WhiteRoomLab/whiteroom](https://github.com/WhiteRoomLab/whiteroom) | [caddyserver/caddy](https://github.com/caddyserver/caddy) |
 | 試験運用に使った複製 | `$T/whiteroom` | `$T/caddy` |
 | コーパスのコミット（HEAD） | `71b6d87f5e0e2403efc29e6ef837d74a34b1acbf`（2026-12-09） | `23ef0d17ecbf79da414e48e2918886d4d1356d34`（2026-12-02） |
 | 規模 | Go 437 ファイル、シンボル 13013、文書 32 ファイル 8876 行、追跡中の全ファイル 1907 | Go 230 ファイル、シンボル 4734、文書 5 ファイル |
@@ -397,13 +393,13 @@ Phase 0 の見積もり（`signature` の要求 33 件、`signature` + `body` �
 ## 13. 再現手順
 
 ```sh
-T=/tmp/claude-1000/-home-shutx-github-stumble/e9412c60-6009-4de8-a99a-2c3b63a931bd/scratchpad/trial
-cd /home/shutx/github/stumble
+T=<work dir>
+cd <stumble checkout>
 nix develop -c go build -o $T/bin/stumble ./cmd/stumble
 
 # 複製（元のリポジトリは読み取りだけ）
-git clone --no-local /home/shutx/github/whiteroom $T/whiteroom
-git clone --no-local /home/shutx/github/caddy $T/caddy
+git clone --no-local <whiteroom checkout> $T/whiteroom
+git clone --no-local <caddy checkout> $T/caddy
 
 # §3 whiteroom
 cd $T/whiteroom

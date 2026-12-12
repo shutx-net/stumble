@@ -1,6 +1,6 @@
 # Phase 0 測定結果
 
-[`init-plan.md`](init-plan.md) §15 Phase 0 の測定結果を記録する。数値はすべて `tools/phase0` の出力から転記した。この文書の「考察と提案」は測定結果に基づく提案であり、確定した決定ではない。確定は利用者の確認後に行う（「確認事項」）。
+[`init-plan.md`](init-plan.md) §15 Phase 0 の測定結果を記録する。数値はすべて `tools/phase0` の出力から転記した。この文書の「考察と提案」は測定時点の提案である。2026-12-13 に確認した結果は「確認事項」の末尾にまとめ、確定した規則は `init-plan.md` に反映した。
 
 ## 1. 目的
 
@@ -16,7 +16,7 @@ Phase 0 で次の三点を実リポジトリで確かめる。
 
 | 項目 | whiteroom | caddy |
 |---|---|---|
-| パス | `/home/shutx/github/whiteroom` | `/home/shutx/github/caddy` |
+| リポジトリ | [WhiteRoomLab/whiteroom](https://github.com/WhiteRoomLab/whiteroom) | [caddyserver/caddy](https://github.com/caddyserver/caddy) |
 | 測定時の HEAD | `71b6d87f5e0e2403efc29e6ef837d74a34b1acbf`（2026-12-09T04:00:19+09:00） | `23ef0d17ecbf79da414e48e2918886d4d1356d34`（2026-12-02T09:22:20-07:00） |
 | 履歴の範囲 | HEAD から first-parent を辿った 93 コミット（2026-10-25 から） | HEAD から first-parent を辿った 2839 コミット（2019-03-26 から） |
 | 全コミット数（参考） | 678（マージコミット 91） | 2895（マージコミット 18） |
@@ -31,8 +31,8 @@ Phase 0 で次の三点を実リポジトリで確かめる。
 ### 2.2 ツールの実行
 
 ```sh
-go run ./tools/phase0 refs    -repo <corpus> -out <scratchpad>/<name>-refs.json
-go run ./tools/phase0 history -repo <corpus> -documented <scratchpad>/<name>-refs.json -out <scratchpad>/<name>-history.json
+go run ./tools/phase0 refs    -repo <corpus> -out <outdir>/<name>-refs.json
+go run ./tools/phase0 history -repo <corpus> -documented <outdir>/<name>-refs.json -out <outdir>/<name>-history.json
 ```
 
 `<name>` は `whiteroom` または `caddy`。`history` の `-documented` には、同じコーパスで先に実行した `refs` の出力を渡す。同じ入力からは同じ JSON が得られる（二回実行して差分がないことを確認した）。テキストの要約は各 JSON と同じディレクトリに `<name>-refs.txt`、`<name>-history.txt` として保存した。
@@ -259,7 +259,7 @@ caddy の追跡中の Markdown は 6 ファイル（うち 1 つは `testdata/` 
 
 ## 5. 考察と提案
 
-以下は測定結果に基づく提案であり、確定ではない。確認事項は §6 にまとめる。
+以下は測定時点の提案である。確認の結果は §6 の末尾にまとめる。
 
 ### 5.1 (a) §8.1 の既定の監視対象
 
@@ -299,6 +299,8 @@ Phase 0 の測定結果は、既定を `signature` とする案を支持する�
 4. 規則 C（一意に解決できない単独識別子を個別に通知しない）を採るか、規則 B のままとするか（§5.3）。
 5. 自動記録の範囲（§5.3 の 1）。
 6. `...` を含むパスをプレースホルダーとして扱う（§5.2 の 1）。
+
+確認の結果（2026-12-13）: 1、3、4、6 は提案どおりとした（既定の監視対象は `signature`、抽出と通知は規則 C、`...` はプレースホルダー）。2 は現在の分割を維持し、値を説明するリンクでは `body` を指定する。5 は提案と異なり、パス形式も記録する（先頭のディレクトリごと消えた場合を検出するため）。確定した規則は `init-plan.md` の §7、§7.2、§8.1 にある。
 
 ## 7. 限界
 

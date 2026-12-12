@@ -38,7 +38,7 @@ Three tools, from narrow to wide:
 
 - A comment `<!-- stumble-ignore -->` suppresses the references in the next block; `<!-- stumble-ignore-file -->` suppresses the rest of the file.
 - `[[ignore]]` in `config.toml` suppresses one reference text in one document (globs allowed for `document`).
-- `[[overrides]]` with `inline_references = "off"` stops extracting inline-code references in documents such as `CHANGELOG.md` or `docs/adr/**`. Markdown links are still checked.
+- `[[overrides]]` with `inline_references = "off"` stops extracting inline-code references in documents such as `CHANGELOG.md` or `docs/adr/**`. Markdown links are still checked. References already recorded for such a document are kept, not judged, so changing the configuration cannot clear a `BROKEN_REFERENCE`.
 
 Suppressed references are counted in the summary, never silently dropped.
 
@@ -76,6 +76,8 @@ stumble accept storage-hash-algorithm --doc-still-accurate
 ```
 
 `stumble accept --section 'docs/storage.md#hash-algorithm'` accepts the links of one section whose only change is the section text (`STALE_DOCUMENT`); it skips the others with a reason.
+
+`accept` refuses while the link, or any reference in its section, is broken or incompletely analyzed. Severity settings do not change this: turning a rule `off` hides the diagnostic but does not make a broken state acceptable.
 
 ### 5. Tighten gradually
 
