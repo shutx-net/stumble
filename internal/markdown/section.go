@@ -33,6 +33,8 @@ type Section struct {
 	Trackable bool
 	// Digest is the section fingerprint of the normalized source text.
 	Digest string
+	// Text is that normalized source text.
+	Text string
 }
 
 // Errors returned by FindSection.
@@ -134,16 +136,18 @@ func buildSections(root ast.Node, path string, src []byte, lines lineIndex) []*S
 	}
 
 	nz := newNormalizer(root, src, lines, srcLines)
-	mk := func(start, end int) string {
-		return fingerprint.Digest("stumble-section-v"+strconv.Itoa(fingerprint.SchemaVersion), []byte(nz.text(start, end)))
+	mk := func(start, end int) (digest, text string) {
+		text = nz.text(start, end)
+		return fingerprint.Digest("stumble-section-v"+strconv.Itoa(fingerprint.SchemaVersion), []byte(text)), text
 	}
 
 	firstEnd := total
 	if len(heads) > 0 {
 		firstEnd = heads[0].line - 1
 	}
+	preDigest, preText := mk(1, firstEnd)
 	sections := []*Section{{
-		ID: path, Path: path, StartLine: 1, EndLine: firstEnd, Trackable: true, Digest: mk(1, firstEnd),
+		ID: path, Path: path, StartLine: 1, EndLine: firstEnd, Trackable: true, Digest: preDigest, Text: preText,
 	}}
 
 	type frame struct {
@@ -187,6 +191,7 @@ func buildSections(root ast.Node, path string, src []byte, lines lineIndex) []*S
 		if i+1 < len(heads) {
 			end = heads[i+1].line - 1
 		}
+		digest, text := mk(h.line, end)
 		sections = append(sections, &Section{
 			ID:        path + "#" + strings.Join(slugsOf[i], "/"),
 			Path:      path,
@@ -196,7 +201,8 @@ func buildSections(root ast.Node, path string, src []byte, lines lineIndex) []*S
 			StartLine: h.line,
 			EndLine:   end,
 			Trackable: !untrackable[i],
-			Digest:    mk(h.line, end),
+			Digest:    digest,
+			Text:      text,
 		})
 	}
 	return sections

@@ -30,6 +30,10 @@ func location(d *Diagnostic) string {
 		}
 		return ""
 	}
+	if d.Document.Section != "" {
+		// A diagnostic of a section (a group of links) has no single line.
+		return d.Document.Section
+	}
 	if d.Document.Line > 0 {
 		return fmt.Sprintf("%s:%d", d.Document.Path, d.Document.Line)
 	}

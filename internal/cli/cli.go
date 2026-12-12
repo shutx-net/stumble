@@ -47,6 +47,7 @@ var commands = []command{
 	{name: "analyzers", summary: "list the analyzers and their capabilities", needsRoot: true, run: runAnalyzers},
 	{name: "discover", summary: "list the references found in documents and how they resolve (writes nothing)", needsRoot: true, run: runDiscover},
 	{name: "record", summary: "record uniquely resolved references in baseline.lock (--update retargets moved ones)", needsRoot: true, run: runRecord},
+	{name: "accept", summary: "accept the reviewed state of named links in baseline.lock (--section for changed sections)", needsRoot: true, run: runAccept},
 	{name: "check", summary: "check documentation references (writes nothing)", needsRoot: true, run: runCheck},
 }
 

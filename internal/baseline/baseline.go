@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/shutx-net/stumble/internal/fingerprint"
+	"github.com/shutx-net/stumble/internal/links"
 )
 
 // Path is the location of the baseline file relative to the root.
@@ -49,6 +50,32 @@ type Accepted struct {
 	SectionDigest   string `toml:"section_digest"`
 	SignatureDigest string `toml:"signature_digest"`
 	BodyDigest      string `toml:"body_digest"`
+}
+
+// StateDigest computes the state digest of an accepted link (init-plan section
+// 9.2) from its current definition and the stored individual digests. It
+// covers only the digests of the kinds the link watches, in sorted order.
+func StateDigest(link links.Link, a Accepted) string {
+	watch := slices.Clone(link.Watch)
+	slices.Sort(watch)
+	var b strings.Builder
+	fmt.Fprintf(&b, "section=%s\ntarget=%s\nwatch=%s\nsection_digest=%s\n",
+		link.Section, link.Target, strings.Join(watch, ","), a.SectionDigest)
+	for _, kind := range watch {
+		fmt.Fprintf(&b, "%s_digest=%s\n", kind, a.KindDigest(kind))
+	}
+	return fingerprint.Digest("stumble-state-v1", []byte(b.String()))
+}
+
+// KindDigest returns the stored digest of a watched fingerprint kind.
+func (a Accepted) KindDigest(kind string) string {
+	switch kind {
+	case links.WatchSignature:
+		return a.SignatureDigest
+	case links.WatchBody:
+		return a.BodyDigest
+	}
+	return ""
 }
 
 // Lock is the content of baseline.lock.

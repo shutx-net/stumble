@@ -634,15 +634,46 @@ symbol signature digest C1         symbol signature digest C2
 
 ファイル形式は TOML の配列テーブルとし、リンク ID の順に並べ、キーの順序を固定する。無関係なリンクの更新が衝突しにくくなる。
 
+**状態ダイジェストの定義**（作業項目 7）。次のバイト列の SHA-256 を `sha256:<hex>` と書く。
+
+```text
+stumble-state-v1\n
+section=<セクション ID>\n
+target=<ターゲット ID>\n
+watch=<監視する種類を辞書順に並べ、カンマで区切ったもの>\n
+section_digest=<d>\n
+<種類>_digest=<d>\n      （監視する種類ごとに一行、種類の辞書順）
+```
+
+`stumble-state-v1` はダイジェスト関数のプレフィックスで、改行一つを挟んで残りの行が続く（`fingerprint.Digest("stumble-state-v1", ...)` と同じ）。保存済みの状態ダイジェストと、現在のリンク定義と保存済みの個別ダイジェストから再計算した値が一致しない場合は、承認後にリンク定義が変わったとみなし、`UNREVIEWED_LINK`（`Link definition changed since acceptance.`）とする。監視する種類のダイジェストが欠けている項目も同様に扱う。
+
+`baseline.lock` の `fingerprint_schema` が現在のスキーマと異なる場合は、`ANALYSIS_INCOMPLETE` を一つだけ出し（`baseline.lock uses fingerprint schema <n>, but this stumble computes schema <m>; ...`）、そのベースラインに対する変更検査（`UNREVIEWED_LINK`、`STALE_*`）は行わない。`accept` もこの状態では書き込まない。スキーマの移行は Phase 2 の `stumble migrate` で扱う（§8.3）。リンクがない場合は何も出さない。
+
+リンクの判定の順序は次のとおりで、先の段階で結果が決まれば後の段階は行わない。
+
+1. セクション: 完全 ID が存在しない、または一意に定まらない（同名の見出しが同じ親の下に複数ある）場合は `BROKEN_REFERENCE`。承認済みの状態は別のセクションへ引き継がない。
+2. ターゲット: 言語のアナライザーがない、解析が `partial` / `failed`、または監視するフィンガープリントを提供しない場合は `ANALYSIS_INCOMPLETE`。シンボル ID が存在しない場合は `BROKEN_REFERENCE`。
+3. 承認済みの状態がない、または状態ダイジェストが一致しない場合は `UNREVIEWED_LINK`。
+4. 保存済みのダイジェストと現在のダイジェストを比べる。セクションだけが変化していれば `STALE_DOCUMENT`、監視するコードだけが変化していれば `STALE_CODE`（`changed` に変化した種類）、両方なら `STALE_BOTH`。
+
+`STALE_DOCUMENT` はセクションごとに一つの診断にまとめ、`links` にリンク ID を昇順で並べる。位置の表示は、リンクが一つならリンク ID、複数ならセクション ID である。
+
 Git コミットは任意の追跡情報であり、未コミット変更がある場合の完全なスナップショットとは限らない。判定には用いない。
 
 ### 9.3 承認の規則
 
 - `check` は `baseline.lock` を変更しない。
-- `accept` は対象のリンクまたはセクションを明示する。すべてのリンクを無条件に承認する操作は提供しない。
-- 参照切れや不完全な解析を、正常な状態として承認しない。
-- コード側だけが変化し、セクションが承認時から変わっていないリンクを承認する場合は、文書が引き続き正確であることを確認した旨のフラグ（`--doc-still-accurate`）を要求する。フラグがなければ、セクションの本文と現在のコードを提示して拒否する。
+- `accept` は対象のリンクまたはセクションを明示する。すべてのリンクを無条件に承認する操作は提供しない。引数のない `accept`、空の引数、`--all` に相当するオプションやワイルドカードは使い方の誤りとして終了コード `2` で拒否する。リンク ID の指定と `--section` は併用できない。
+- 参照切れや不完全な解析を、正常な状態として承認しない。リンクのセクションまたはターゲットが `BROKEN_REFERENCE` / `ANALYSIS_INCOMPLETE` のリンク、およびセクションの範囲に参照切れの診断（Markdown リンクまたは記録済みの参照）があるリンクは、承認を拒否する。
+- コード側だけが変化し、セクションが承認時から変わっていないリンクを承認する場合は、文書が引き続き正確であることを確認した旨のフラグ（`--doc-still-accurate`）を要求する。フラグがなければ、正規化したセクションの本文と現在のコードの定義位置を提示して拒否する。
 - セクション側だけが変化したリンクは、セクション単位でまとめて報告し、まとめて承認できる。
+
+`accept` の仕様（作業項目 7）。
+
+- 形式は `accept <link-id>... [--doc-still-accurate]` と `accept --section <セクション ID または短縮形>` のどちらか一方である。短縮形（`docs/a.md#b/c`）が使えるのは CLI のこの引数だけで、`links.toml` には完全な ID を書く。完全な ID が存在すればそれを優先し、なければ短縮形として解決する。存在しない、一意でない、追跡できないセクションと、未知のリンク ID は終了コード `2`。
+- 承認できるのは、承認時の状態がない（`UNREVIEWED_LINK`）、`STALE_DOCUMENT`、`STALE_BOTH` のリンクと、フラグ付きの `STALE_CODE` のリンクである。変化がないリンクは `<id>: already accepted` と報告し、書き込まない。
+- `--section` は、そのセクションに張られたリンクのうち `STALE_DOCUMENT` のものだけを承認する。他のリンクは理由を付けて `Skipped` と表示する。承認できるリンクがなければ終了コード `1`。`--section` では `--doc-still-accurate` を使えない。
+- 一つでも拒否があれば何も書き込まず、終了コード `1`（拒否の理由は標準エラー）。成功すれば `baseline.lock` だけを書き換え、リンクごとに `Accepted <id>` を出す。書き換えでは、参照の記録を変えず、`links.toml` に存在しないリンク ID の承認項目を除き、監視する種類のダイジェストだけを保存する。
 - CI ではベースラインの変更もコードレビューの対象にする。ロックファイル単体で不正な承認や改ざんを防げるわけではない。
 
 ## 10. 診断モデル
@@ -824,6 +855,16 @@ watch = ["signature", "body"]
 
 リンク ID は利用者が付ける安定した名前とし、セクション ID やターゲット ID から導出しない。見出しの改名時は、リンク定義の `section` を更新し、改めて承認する（§9.2）。
 
+`links.toml` の最終的な形式（作業項目 7）。ファイルがなければリンクはない。未知のキーと、次の違反はどれも、ファイルとリンク ID を示して終了コード `2` とする。
+
+| キー | 規則 |
+|---|---|
+| `id` | 必須。`^[A-Za-z0-9][A-Za-z0-9._-]*$` に一致し、ファイル内で一意 |
+| `section` | 必須。セクションの完全な ID（短縮形は書けない）。文書の先頭部（見出しの前）は文書のパス |
+| `target` | 必須。シンボル ID（`<言語>:<名前空間>:<記述子>`）。Phase 1 ではパス（ファイル）をターゲットにできない。ファイル単位のフォールバックは Phase 2 |
+| `relation` | 必須。`"describes"` のみ |
+| `watch` | 任意。`"signature"` と `"body"` の空でない部分集合。既定は `["signature"]`。重複は一つにまとめ、辞書順に並べる |
+
 ```toml
 # .stumble/baseline.lock — stumble が管理する
 version = 1
@@ -854,6 +895,7 @@ body_digest = "sha256:<body-digest>"
 - 先頭に `version = 1` と `fingerprint_schema = 1` を置く。
 - `[[references]]` のキーの順序は `document`、`text`、`kind`、`target`。`kind` は `symbol`（`target` はシンボル ID）または `path`（`target` はリポジトリ内のパス）。`kind` により、解決先がパスかシンボル ID かを推測せずに判定できる。
 - `[[references]]` は `document`、`text`、`target` の順に並べる。`[[references]]` のブロックを `[[accepted]]` のブロックより前に置く。
+- `[[accepted]]` はリンク ID の順に並べ、キーの順序は `link`、`state`、`section_digest`、`signature_digest`、`body_digest` とする。`signature_digest` と `body_digest` は、そのリンクが監視する種類の分だけ書く。`state` の計算は §9.2 に定める。
 - ブロックの間と先頭部の後は空行一行とする。改行は LF、末尾は改行一つで終える。
 - 文字列は TOML の基本文字列として書き、`"` と `\` と制御文字をエスケープする。非 ASCII 文字はそのまま書く。
 - 読み込みでは未知のキーを拒否する（終了コード 2）。
@@ -904,8 +946,8 @@ ERROR   BROKEN_REFERENCE  docs/storage.md:42
         Recorded target: go:example.org/stumble/internal/storage:DeleteObject().
 
 WARN    STALE_CODE        storage-hash-algorithm
-        docs/storage.md#content-addressable-storage/hash-algorithm
         ComputeHash: body fingerprint changed since acceptance.
+        Section: docs/storage.md#content-addressable-storage/hash-algorithm
         Target: internal/storage/hash.go:12
 
 NOTICE  UNRECORDED_REFERENCE  docs/storage.md:57

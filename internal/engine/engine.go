@@ -18,6 +18,7 @@ import (
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
 	"github.com/shutx-net/stumble/internal/index"
+	"github.com/shutx-net/stumble/internal/links"
 	"github.com/shutx-net/stumble/internal/markdown"
 	"github.com/shutx-net/stumble/internal/repo"
 )
@@ -61,6 +62,8 @@ type Output struct {
 	Lock *baseline.Lock
 	// Records is the judgment of every record of Lock, in file order.
 	Records []RecordStatus
+	// Links is the evaluation of every link of links.toml, in file order.
+	Links []*LinkEval
 }
 
 // Run scans the repository under root and checks the relative links of every
@@ -89,6 +92,10 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		return nil, err
 	}
 	recorded := lock.Index()
+	explicit, err := links.Load(root)
+	if err != nil {
+		return nil, err
+	}
 	report := &diag.Report{}
 	out := &Output{Report: report, Lock: lock}
 	if o.registry != nil {
@@ -118,6 +125,7 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 	}
 	sortReferences(out.References.All)
 	judgeRecords(out, cfg)
+	trackLinks(out, cfg, explicit)
 	report.Sort()
 	return out, nil
 }
