@@ -28,6 +28,9 @@ type Link struct {
 type Document struct {
 	Path  string
 	Links []Link
+
+	sections []*Section
+	anchors  map[string]bool
 }
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough)).Parser()
@@ -35,6 +38,10 @@ var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Str
 // Parse parses src. A leading YAML front matter block is blanked out (its
 // lines are kept) so line numbers still refer to the original file.
 func Parse(path string, src []byte) *Document {
+	// Line endings are normalized first so offsets, line numbers and
+	// fingerprints do not depend on CRLF or CR files.
+	src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+	src = bytes.ReplaceAll(src, []byte("\r"), []byte("\n"))
 	src = blankFrontMatter(src)
 	lines := newLineIndex(src)
 	root := parser.Parse(text.NewReader(src))
@@ -74,6 +81,8 @@ func Parse(path string, src []byte) *Document {
 		}
 		return ast.WalkContinue, nil
 	})
+	doc.sections = buildSections(root, path, src, lines)
+	doc.anchors = computeAnchors(root, src)
 	return doc
 }
 

@@ -1,0 +1,51 @@
+[
+  {
+    "id": "testdata/sections/doc.md",
+    "start_line": 1,
+    "end_line": 3,
+    "trackable": true,
+    "digest": "sha256:877156a078a1c399fbc5e068fb79ce2dc6e32bfda22e6737e2691b385924f197"
+  },
+  {
+    "id": "testdata/sections/doc.md#content-addressable-storage",
+    "start_line": 4,
+    "end_line": 8,
+    "trackable": true,
+    "digest": "sha256:9c7b9eb8f1dfa91e91326a13f0cc8f6bfb5082b3885d739bdb3e8c6394e94ee1"
+  },
+  {
+    "id": "testdata/sections/doc.md#content-addressable-storage/hash-algorithm",
+    "start_line": 9,
+    "end_line": 21,
+    "trackable": true,
+    "digest": "sha256:d0453442fe89867f64b3ec5ac736b03697cf996254b7fd495717308b4fd7845f"
+  },
+  {
+    "id": "testdata/sections/doc.md#content-addressable-storage/hash-algorithm/collision-handling",
+    "start_line": 22,
+    "end_line": 25,
+    "trackable": true,
+    "digest": "sha256:dfb0f03b5fc5dfb2027e741e07d1a70116187287e97cc26daf23c27af1e7641b"
+  },
+  {
+    "id": "testdata/sections/doc.md#content-addressable-storage/deduplication",
+    "start_line": 26,
+    "end_line": 29,
+    "trackable": true,
+    "digest": "sha256:247fc20b45b266b0b2f82ac9d495d99ead06571b3366c810afa1cb14ca35aae9"
+  },
+  {
+    "id": "testdata/sections/doc.md#ハッシュ方式",
+    "start_line": 30,
+    "end_line": 34,
+    "trackable": true,
+    "digest": "sha256:0c5965ae95a2ff03e9b2a2bfe8029a39bd7aae5c91785f1bf5174df7da032662"
+  },
+  {
+    "id": "testdata/sections/doc.md#ハッシュ方式/正規化",
+    "start_line": 35,
+    "end_line": 42,
+    "trackable": true,
+    "digest": "sha256:1836433764412c0f67fa21d00ef4979a07b036b646359855dd250d17ce21db06"
+  }
+]

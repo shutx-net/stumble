@@ -221,7 +221,7 @@ func TestWorkItem1_SkippedLinks(t *testing.T) {
 			"[vendored](../vendor/lib/README.md)",
 			"[hidden](../.claude/worktrees/x/README.md)",
 			"[fixture](../internal/testdata/case.md)",
-			"[anchor only](#top)",
+			"[anchor only](#top) <a id=\"top\"></a>",
 			"[missing](missing.md)",
 			"",
 		}, "\n"),
@@ -342,8 +342,8 @@ func TestWorkItem1_LinkTargetResolution(t *testing.T) {
 	dir := testkit.NewRepo(t, map[string]string{
 		"README.md": "# Readme\n",
 		"docs/a.md": strings.Join([]string{
-			"[dir](../src) [dir slash](../src/) [root](../) [self](a.md#heading) [anchor query](a.md?x=1#y)", // 1
-			"[abs](/README.md) [abs escape](/../README.md) [encoded](my%20file.md) [angle](<my file.md>)",    // 2
+			"[dir](../src) [dir slash](../src/) [root](../) [self](a.md#heading) [anchor query](a.md?x=1#y) <a id=\"heading\"></a><a name=\"y\"></a>", // 1
+			"[abs](/README.md) [abs escape](/../README.md) [encoded](my%20file.md) [angle](<my file.md>)",                                             // 2
 			"[ref][r]",               // 3
 			"",                       // 4
 			"[r]: ../README.md",      // 5
