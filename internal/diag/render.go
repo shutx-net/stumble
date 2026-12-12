@@ -47,9 +47,9 @@ func lineList(lines []int) string {
 // Summary returns the summary line of the human output.
 func (r *Report) Summary() string {
 	e, w, n := r.Counts()
-	return fmt.Sprintf("%s, %s, %s; %d suppressed, %d skipped",
+	return fmt.Sprintf("%s, %s, %s; %d suppressed, %d skipped, %s",
 		plural(e, "error"), plural(w, "warning"), plural(n, "notice"),
-		r.Suppressed, r.Skipped.Total())
+		r.Suppressed, r.Skipped.Total(), plural(r.UnreportedBare.Total(), "unreported bare identifier"))
 }
 
 // RenderText writes the human output (init-plan §12.1).
@@ -96,12 +96,18 @@ type jsonSkipped struct {
 	Excluded          int `json:"excluded"`
 }
 
+type jsonUnreportedBare struct {
+	Ambiguous  int `json:"ambiguous"`
+	Unresolved int `json:"unresolved"`
+}
+
 type jsonSummary struct {
-	Errors     int         `json:"errors"`
-	Warnings   int         `json:"warnings"`
-	Notices    int         `json:"notices"`
-	Suppressed int         `json:"suppressed"`
-	Skipped    jsonSkipped `json:"skipped"`
+	Errors                    int                `json:"errors"`
+	Warnings                  int                `json:"warnings"`
+	Notices                   int                `json:"notices"`
+	Suppressed                int                `json:"suppressed"`
+	Skipped                   jsonSkipped        `json:"skipped"`
+	UnreportedBareIdentifiers jsonUnreportedBare `json:"unreported_bare_identifiers"`
 }
 
 type jsonReport struct {
@@ -127,6 +133,10 @@ func RenderJSON(w io.Writer, r *Report) error {
 				OutsideRepository: r.Skipped.OutsideRepository,
 				URL:               r.Skipped.URL,
 				Excluded:          r.Skipped.Excluded,
+			},
+			UnreportedBareIdentifiers: jsonUnreportedBare{
+				Ambiguous:  r.UnreportedBare.Ambiguous,
+				Unresolved: r.UnreportedBare.Unresolved,
 			},
 		},
 		Analyzers:   r.Analyzers,

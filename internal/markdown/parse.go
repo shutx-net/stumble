@@ -5,6 +5,7 @@ package markdown
 import (
 	"bytes"
 	"sort"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -24,10 +25,24 @@ type Link struct {
 	IsAutoLink bool
 }
 
+// CodeSpan is an inline code span of a document.
+type CodeSpan struct {
+	// Text is the content with line endings turned into spaces and
+	// surrounding whitespace trimmed.
+	Text string
+	// Line is the 1-based line of the span.
+	Line int
+	// Section is the ID of the section the span is in.
+	Section string
+}
+
 // Document is a parsed Markdown file.
 type Document struct {
 	Path  string
 	Links []Link
+	// CodeSpans lists the inline code spans in source order, except those
+	// inside link or image text: the link itself is the reference there.
+	CodeSpans []CodeSpan
 
 	sections []*Section
 	anchors  map[string]bool
@@ -47,17 +62,31 @@ func Parse(path string, src []byte) *Document {
 	root := parser.Parse(text.NewReader(src))
 	doc := &Document{Path: path}
 	autoFrom := 0 // autolinks have no text segment: search for them in document order
+	inLink := 0
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
+			switch n.(type) {
+			case *ast.Link, *ast.Image:
+				inLink--
+			}
 			return ast.WalkContinue, nil
 		}
 		switch n := n.(type) {
+		case *ast.CodeSpan:
+			if inLink == 0 {
+				doc.CodeSpans = append(doc.CodeSpans, CodeSpan{
+					Text: strings.TrimSpace(codeSpanText(n, src)),
+					Line: lines.line(offsetOf(n, src)),
+				})
+			}
 		case *ast.Link:
+			inLink++
 			doc.Links = append(doc.Links, Link{
 				Dest: string(n.Destination),
 				Line: lines.line(offsetOf(n, src)),
 			})
 		case *ast.Image:
+			inLink++
 			doc.Links = append(doc.Links, Link{
 				Dest:    string(n.Destination),
 				Line:    lines.line(offsetOf(n, src)),
@@ -82,8 +111,40 @@ func Parse(path string, src []byte) *Document {
 		return ast.WalkContinue, nil
 	})
 	doc.sections = buildSections(root, path, src, lines)
+	for i := range doc.CodeSpans {
+		doc.CodeSpans[i].Section = doc.sectionAt(doc.CodeSpans[i].Line)
+	}
 	doc.anchors = computeAnchors(root, src)
 	return doc
+}
+
+// sectionAt returns the ID of the section that contains the line.
+func (d *Document) sectionAt(line int) string {
+	id := d.Path
+	for _, s := range d.sections {
+		if s.StartLine > line {
+			break
+		}
+		id = s.ID
+	}
+	return id
+}
+
+// codeSpanText returns the content of a code span as CommonMark defines it:
+// line endings become spaces, and one leading and one trailing space are
+// stripped when both exist and the content is not only spaces.
+func codeSpanText(n *ast.CodeSpan, src []byte) string {
+	var b bytes.Buffer
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if t, ok := c.(*ast.Text); ok {
+			b.Write(t.Value(src))
+		}
+	}
+	s := strings.ReplaceAll(b.String(), "\n", " ")
+	if len(s) >= 2 && s[0] == ' ' && s[len(s)-1] == ' ' && strings.Trim(s, " ") != "" {
+		s = s[1 : len(s)-1]
+	}
+	return s
 }
 
 // blankFrontMatter replaces a leading "---" ... "---" block with blank lines.

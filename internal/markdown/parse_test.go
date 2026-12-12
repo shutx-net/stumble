@@ -48,3 +48,30 @@ func TestParseLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestParseCodeSpans(t *testing.T) {
+	src := "intro `a`\n\n# Title with `code`\n\n" +
+		"Text `  spaced  ` and `` ` tick `` and `multi\nline`.\n\n" +
+		"- item `in list`\n\n| h | `in cell` |\n|---|---|\n| x | y |\n\n" +
+		"See [the `linked` text](x.md) and ![img `alt`](i.png) and `after`.\n\n" +
+		"```\nfenced `not` a span\n```\n\n## Sub\n\n`last`\n"
+	d := Parse("doc.md", []byte(src))
+	var got []string
+	for _, s := range d.CodeSpans {
+		got = append(got, fmt.Sprintf("%d|%s|%s", s.Line, s.Text, s.Section))
+	}
+	want := []string{
+		"1|a|doc.md",
+		"3|code|doc.md#title-with-code",
+		"5|spaced|doc.md#title-with-code",
+		"5|` tick|doc.md#title-with-code",
+		"5|multi line|doc.md#title-with-code",
+		"8|in list|doc.md#title-with-code",
+		"10|in cell|doc.md#title-with-code",
+		"14|after|doc.md#title-with-code",
+		"22|last|doc.md#title-with-code/sub",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("code spans:\n got %q\nwant %q", got, want)
+	}
+}

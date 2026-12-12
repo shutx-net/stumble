@@ -418,10 +418,22 @@ Markdown AST から参照を抽出し、Repository Index と照合する。参�
 | 明示参照 | Markdown の相対リンク（ファイル・アンカー）、`links.toml` のリンク | 現在の状態だけで判定する。解決先がなければ参照切れである |
 | 推定参照 | インラインコード。パス形式（`internal/storage/hash.go`）とシンボル名形式（`storage.ComputeHash`、`ComputeHash()`） | 一度解決できた事実を記録し、記録済みの解決先が消えたときに参照切れとする。パス形式には下記の追加規則がある |
 
-インラインコードは、次のどちらかに当たる場合だけ参照として抽出する。
+インラインコード（コードスパン）は、前後の空白を除いた内容が次のいずれかの形式に当たる場合だけ、参照として抽出する（抽出規則の版 1）。Markdown リンクの本文に含まれるコードスパンは抽出しない（リンクそのものが参照である）。
 
-- **パス形式**: 空白を含まず、ディレクトリ区切りを含み、先頭のセグメントがリポジトリルートまたは文書のディレクトリに実在するもの。`application/json`、`owner/repo`、`GET /api/users` はこれに当たらない。
-- **シンボル名形式**: 識別子として解釈できるもの（修飾名、呼び出し形式）。
+- **パス形式**: 空白を含まず `/` を含み、行番号の接尾辞（`:<行>`、`:<行>-<行>`、`#L<行>`）を除いた先頭のセグメントが、リポジトリルートまたは文書のディレクトリに実在するもの。`./` または `../` で始まるものは、先頭のセグメントを問わずパス形式とする。パスはリポジトリルートからと文書のディレクトリからの両方で解決を試みる。`application/json`、`owner/repo`、`GET /api/users` は、先頭のセグメントが実在せず、または空白を含むため、これに当たらない。
+- **ファイル名形式**: `/` を含まず、`name.ext` の形で、拡張子 `.ext` を持つファイルがリポジトリに存在するもの。拡張子のないファイル（`Makefile`）やドットで始まるファイル（`.gitignore`）は、同名のファイルが存在する場合に限る。
+- **シンボル名形式**: ASCII の識別子（英数字と `_`。数字で始まらない）から成る次のいずれか。
+  - 修飾名: 識別子を `.` でつないだもの（`storage.ComputeHash`、`Store.Put`、`x.y.Z`）。
+  - 呼び出し形式: 識別子または修飾名に、つり合いのとれた引数リストを付けたもの（`ComputeHash()`、`ComputeHash(data)`）。`(*Store).Put` のようなレシーバー付きの形は `Store.Put` として読む。
+  - 単独の識別子: 2 文字以上で、大文字・数字・`_` のいずれかを含むもの（`ComputeHash`、`SITE`、`MaxSize2`）。
+
+次のものは参照ではなく、抽出しない。
+
+- 小文字の ASCII 英字だけの単独の語（`legacy`）、括弧を含まず各セグメントが小文字の ASCII 英字だけのドット区切り（`seo.noindex`）、1 文字の名前（`x`）。一般的な語や HTML の属性が、非公開のシンボルと偶然一致するためである。
+- `...` を含むもの（Go のパッケージパターン `./internal/store/...`）、および `*` `?` `[` `]` `{` `}` `<` `>` を含むもの、URL の形でなく `://` を含むもの。プレースホルダーであり、パスではない。
+- 空白を含むもの（呼び出し形式の引数リストを除く）、および日本語の文など、上記のどの形式にも当たらないもの。
+
+次のものは検査せず、件数だけを報告する（`skipped`）。URL（`https://…`、`mailto:` など）、リポジトリの外を指すパス（絶対パス、`~/`、ルートより上へ出る `../`）、除外設定に一致するパス。
 
 パス形式の参照は、未記録でも現在の状態だけで判定する。先頭のディレクトリが実在する以上、その下に対象がなければ参照切れと判断できるためである。先頭のディレクトリごと削除された場合は、記録があれば検出できる。
 
@@ -435,10 +447,23 @@ Markdown AST から参照を抽出し、Repository Index と照合する。参�
 | `internal/storage/hash.go` | パスの完全一致。リポジトリルートまたは文書の位置からの相対パスとして解決する |
 | `storage.ComputeHash` | 名前空間・シンボル検索 |
 | `ComputeHash()` | 関数候補の解決 |
+| `ComputeHash` | 単独の識別子。名前の完全一致で検索（通知の扱いは下記） |
+| `hash.go` | ファイル名の一意な一致 |
 | コードブロック | 対応言語の解析（Phase 3） |
 | 自然言語による機能説明 | `links.toml` による明示的なリンク |
 
-区切りを含まないファイル名だけの記述（`hash.go`）はパス形式に当たらない。ファイル名の一意な一致で解決を試み、記録に基づいて判定する。リポジトリの外を指すパス、URL、除外設定に一致するパスは検査せず、件数を報告する。日本語の文書では語の区切りに空白を期待できないため、地の文から識別子を推定せず、コードスパンとリンクだけを抽出対象とする。
+日本語の文書では語の区切りに空白を期待できないため、地の文から識別子を推定せず、コードスパンとリンクだけを抽出対象とする。
+
+解決は次の規則で行い、言語固有の知識を持たない。
+
+- パス形式: リポジトリルートからの相対パスと、文書のディレクトリからの相対パスの両方を試す。どちらか一方だけが実在すれば解決、両方が実在して異なれば曖昧、どちらもなければ未解決とする。
+- ファイル名形式: 文書と同じディレクトリのファイルを優先し、なければ基本名（ディレクトリを除いた名前）の一意な一致で解決する。基本名が複数あれば曖昧、なければ未解決とする。
+- シンボル名形式: アナライザーが返す検索名（§5.2 の `lookup_names`）との完全一致で解決する。呼び出し形式は呼び出せるシンボル（関数・メソッド）だけを対象とする。候補が一つなら解決、複数なら曖昧、なければ未解決とする。シンボル ID の構文は解釈しない。
+- 同じ文書で同じテキスト（同じ形式）は、一つの参照として一度だけ診断し、すべての行番号を併記する。
+
+単独の識別子（`Commit`、`SITE`、`Update`）は、一意に解決できない場合（曖昧、未解決）に個別の診断を出さず、件数だけを要約に出す（文書とテキストの組ごとに一件。JSON の `summary.unreported_bare_identifiers`、§13.1）。一意に解決できる場合は他の形式と同じく扱う。この扱いは、一般的な語が文書内の別の概念として使われ、シンボルと偶然一致する割合が高いことによる（Phase 0 の測定、[`phase0-results.md`](phase0-results.md) §4.1、§5.2、§5.3）。
+
+Phase 0 で whiteroom（文書 32 ファイル、8876 行）に適用した結果、記録前の通知（UNRESOLVED、AMBIGUOUS、UNRECORDED の合計）は、本節を修飾なしで適用した場合に 16730 件、小文字の語を除くと 7924 件、単独識別子の通知を止める本規則で 2514 件になった。記録後に残る通知は、それぞれ 13009 件、5883 件、473 件である。
 
 ### 7.1 解決状態と診断
 
@@ -452,8 +477,8 @@ Markdown AST から参照を抽出し、Repository Index と照合する。参�
 | 状態 | 明示参照 | 推定参照 |
 |---|---|---|
 | `resolved` | 正常 | 記録済みなら正常。未記録なら `UNRECORDED_REFERENCE` |
-| `ambiguous` | 発生しない | `AMBIGUOUS_REFERENCE` |
-| `unresolved` | `BROKEN_REFERENCE` | 記録済みの解決先が消えた場合と、パス形式の場合は `BROKEN_REFERENCE`。それ以外で一度も解決できていなければ `UNRESOLVED_REFERENCE` |
+| `ambiguous` | 発生しない | 修飾名・呼び出し形式・ファイル名形式・パス形式は `AMBIGUOUS_REFERENCE`。単独の識別子は個別に通知せず、件数だけを数える |
+| `unresolved` | `BROKEN_REFERENCE` | 記録済みの解決先が消えた場合と、パス形式の場合は `BROKEN_REFERENCE`。それ以外で一度も解決できていなければ、修飾名・呼び出し形式・ファイル名形式は `UNRESOLVED_REFERENCE`、単独の識別子は個別に通知せず、件数だけを数える |
 | `unsupported` | `ANALYSIS_INCOMPLETE` | `ANALYSIS_INCOMPLETE` |
 
 ### 7.2 参照の記録
@@ -622,8 +647,8 @@ Git コミットは任意の追跡情報であり、未コミット変更があ�
 | Diagnostic | Meaning | Default severity | Phase |
 |---|---|---|---|
 | `BROKEN_REFERENCE` | 信頼できる参照の解決先がない。明示リンクのセクションが存在しない、または一意に定まらない場合を含む | Error | 1 |
-| `UNRESOLVED_REFERENCE` | シンボル名形式の推定参照が一度も解決できていない | Notice | 1 |
-| `AMBIGUOUS_REFERENCE` | 推定参照の解決先を一意に定められない | Notice | 1 |
+| `UNRESOLVED_REFERENCE` | 修飾名・呼び出し形式・ファイル名形式の推定参照が一度も解決できていない（単独の識別子は件数だけを数え、診断にしない。§7） | Notice | 1 |
+| `AMBIGUOUS_REFERENCE` | 修飾名・呼び出し形式・ファイル名形式の推定参照の解決先を一意に定められない（単独の識別子は件数だけを数え、診断にしない。§7） | Notice | 1 |
 | `UNRECORDED_REFERENCE` | 解決できた推定参照が記録されていない | Notice | 1 |
 | `STALE_CODE` | 承認時から監視対象コードが変化 | Warning | 1 |
 | `STALE_DOCUMENT` | 承認時から関連セクションが変化 | Warning | 1 |
@@ -885,13 +910,14 @@ CLI の終了コードは次のような区別を想定する。
 - **終了コード**: `1` は、`[policy] fail_on` 以上の重大度の診断が一つでもあるとき。`2` は設定・使い方・実行時のエラー。重大度が `off` の診断は出力せず、終了コードにも影響しない。
 - **エラー表示**: エラーは `stumble: <message>` として標準エラーに出す。設定ファイルのエラーは `.stumble/config.toml` を名指しする。
 - **`analyzers list`**（作業項目 3）: `.stumble/config.toml` を読み、このビルドに登録されたアナライザーを名前順に表示する。1 行目は `<name>  <version>  mode=<実効モード>  required=<true|false>`、続く 2 行はインデントして、`languages=<..>  extensions=<..>  fingerprint_schema=<n>` と、能力（`symbol_index=true signature_fingerprint=false ...`）を出す。precise が指定されているときは、1 行目の末尾に `(precise requested; using syntactic)` を付ける。設定にあって登録されていないアナライザーは `<name>  (not available)` と表示する。終了コードは、成功で `0`、設定エラーで `2`。
-- **人間向けの出力**: 診断ごとに 1 行目を `%-8s%-16s  %s`（ラベル、rule ID、位置）で出す。ラベルは `ERROR`、`WARN`、`NOTICE`。位置は `path:line`、リンク診断ではリンク ID。続けて詳細の行を 8 桁のインデントで出し、診断の間を空行で区切る。同じ原因の繰り返しは `Also at lines 12, 30.`（1 件のときは `Also at line 12.`）の行にまとめる。最後に空行を置き、集計行 `N errors, N warnings, N notices; N suppressed, N skipped` を出す（1 件のときは単数形）。診断がなければ集計の前に `No problems found.` を出す。`skipped` は、URL、リポジトリの外、除外パスの参照の合計である。
+- **`discover`**（作業項目 5）: `discover` は引数を取らず、ファイルを書き込まない。抽出したインラインコードの参照を、文書、セクション ID の順にまとめ、1 参照を 1 行で出す。`<path>:<line>  <form>  <state>  ` に参照テキスト（バッククォート付き）と ` -> <解決先>` が続く（解決先は、シンボルは `<ID> <path>:<line>`、パスとファイルは `<path>`）。曖昧なものは候補を次の行にインデントして並べる。`check` が通知しない単独の識別子には末尾に `(not reported)` を付ける。同じテキストが繰り返されるときは `(also lines 12, 30)`（1 行のときは `(also line 12)`）を付ける。最後に `N references: N resolved, N ambiguous, N unresolved; N skipped (N outside repository, N URLs, N excluded)` を出す。`skipped` はインラインコードのうち検査しなかったものの数である。終了コードは、成功で `0`、設定・実行エラーで `2`。
+- **人間向けの出力**: 診断ごとに 1 行目を `%-8s%-16s  %s`（ラベル、rule ID、位置）で出す。ラベルは `ERROR`、`WARN`、`NOTICE`。位置は `path:line`、リンク診断ではリンク ID。続けて詳細の行を 8 桁のインデントで出し、診断の間を空行で区切る。同じ原因の繰り返しは `Also at lines 12, 30.`（1 件のときは `Also at line 12.`）の行にまとめる。最後に空行を置き、集計行 `N errors, N warnings, N notices; N suppressed, N skipped, N unreported bare identifiers` を出す（1 件のときは単数形）。`unreported bare identifiers` は、一意に解決できず個別には通知しない単独の識別子の、文書とテキストの組の数である（§7）。診断がなければ集計の前に `No problems found.` を出す。`skipped` は、URL、リポジトリの外、除外パスの参照の合計である。
 
 ```text
 ERROR   BROKEN_REFERENCE  docs/guide.md:3
         Link target `missing.md` does not exist.
 
-1 error, 0 warnings, 0 notices; 0 suppressed, 0 skipped
+1 error, 0 warnings, 0 notices; 0 suppressed, 0 skipped, 0 unreported bare identifiers
 ```
 
 ## 13. Git / CI / AI エージェント連携
@@ -938,6 +964,10 @@ JSON は安定したスキーマを用意し、将来的に SARIF 出力を追�
       "outside_repository": 0,
       "url": 2,
       "excluded": 0
+    },
+    "unreported_bare_identifiers": {
+      "ambiguous": 0,
+      "unresolved": 0
     }
   },
   "analyzers": [],
@@ -958,6 +988,7 @@ JSON は安定したスキーマを用意し、将来的に SARIF 出力を追�
 }
 ```
 
+- `summary.unreported_bare_identifiers` は、個別には通知しない単独の識別子（§7）の件数で、曖昧なもの（`ambiguous`）と未解決のもの（`unresolved`）の、文書とテキストの組の数である。常に出力し、0 もありうる。このキーは作業項目 5 で加えたもので、`schema_version` は変えない。
 - `analyzers` は `{name, mode, status}` の配列（アナライザー名の昇順）、`diagnostics` は診断の配列で、どちらも空のときは `[]` とする。`mode` は実際に解析したモード、`status` は `complete`、`partial`、`failed`、または設定にあって登録されていない場合の `unavailable`。
 - 診断のキーは `rule`、`severity`（`error`、`warning`、`notice`）、`message`、`document`（`path`、`line`、`section`）、`analyzer`（文書の位置を持たない `ANALYSIS_INCOMPLETE` の対象アナライザー名）、`occurrences`、`link`、`reference`（`text`、`form`、`provenance`、`recorded`）、`target`（`id`、`path`、`line`）、`recorded_target`、`changed`、`candidates`、`links`。`rule`、`severity`、`message` 以外は、値があるときだけ出力する。
 - `occurrences` は、同じ原因の繰り返しのうち `document.line` 以外の行を昇順に並べる。同じ文書内の同じリンク先の繰り返しは一つの診断に集約する。
@@ -1058,7 +1089,7 @@ Phase 3 でも主目的は Documentation Drift Detection とし、汎用的な�
 | AC-01 | Markdown リンクの対象ファイルを削除 | `BROKEN_REFERENCE` |
 | AC-02 | パスとして書かれたインラインコードの対象を削除 | `BROKEN_REFERENCE` |
 | AC-03 | 記録済みの推定参照が指す関数を削除 | `BROKEN_REFERENCE` |
-| AC-04 | 一度も解決できていないシンボル名形式のインラインコード | `UNRESOLVED_REFERENCE` に留まり、`BROKEN_REFERENCE` にならない |
+| AC-04 | 一度も解決できていないシンボル名形式（修飾名または呼び出し形式）のインラインコード | `UNRESOLVED_REFERENCE` に留まり、`BROKEN_REFERENCE` にならない |
 | AC-05 | 区切りを含むがパスではないインラインコード（`application/json` など） | 診断なし |
 | AC-06 | 解決先が消えた記録がある状態で `record` を実行 | 記録は残り、`BROKEN_REFERENCE` が継続 |
 | AC-07 | 解決できるが未記録の推定参照 | `UNRECORDED_REFERENCE`。`record` 後に解消 |
@@ -1073,7 +1104,7 @@ Phase 3 でも主目的は Documentation Drift Detection とし、汎用的な�
 | AC-16 | 文書と実装を同時に変更 | `STALE_BOTH`、暗黙の承認なし |
 | AC-17 | コードだけが変化したリンクをフラグなしで承認 | 拒否。確認フラグを付ければ承認 |
 | AC-18 | 承認後に再検査 | 該当する stale 診断が解消（他の診断は独立） |
-| AC-19 | 同名シンボルが複数存在 | `AMBIGUOUS_REFERENCE`、誤った自動確定なし |
+| AC-19 | 同名シンボルが複数存在し、修飾名または呼び出し形式で参照している（単独の識別子は規則 C により件数だけを数える） | `AMBIGUOUS_REFERENCE`、誤った自動確定なし |
 | AC-20 | リンクが指す見出しと同名の見出しを、同じ親の下に追加 | `BROKEN_REFERENCE`。既存の承認状態を別のセクションへ引き継がない |
 | AC-21 | 未対応言語・アナライザー障害 | `ANALYSIS_INCOMPLETE`、参照切れや成功と混同しない |
 | AC-22 | 異なる OS・改行コードで同じソースを解析 | 同じフィンガープリントと診断 |
@@ -1088,7 +1119,7 @@ WhiteRoom のような実際のリポジトリで試験運用し、誤検知、�
 
 ## 17. Open design questions
 
-- 推定参照のうち、自動的に記録してよい範囲。一般的な語と一致する名前や、修飾のない短い名前の扱い。
+- 推定参照のうち、自動的に記録してよい範囲。
 - シンボル ID の改名・移動時の扱い。文法は SCIP の記述子に基づく形に確定した（§5.2）。曖昧さ解消子（オーバーロード）の使い方は Phase 2 で、二つ目の言語とともに決める。SCIP のシンボル文字列との変換は必要になった時点で検討する。
 - セクション ID の安定性と、明示的な永続 ID の記法。スラッグとアンカーの規則は GitHub 方式に確定した（§5.1、§7.4）。GitHub 以外のレンダラーのアンカー方言への対応（解決規則の選択）は Phase 2 の選択肢とする。
 - 構文だけから計算する signature は、型エイリアスの先の型の変更を検知しない。型を解決した signature（precise モード、Phase 2）が必要になるか。Go の正規化規則と、関数以外のシンボルの signature と body の区分は確定した（§8.4）。

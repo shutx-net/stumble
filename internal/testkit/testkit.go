@@ -106,6 +106,10 @@ type Report struct {
 			URL               int `json:"url"`
 			Excluded          int `json:"excluded"`
 		} `json:"skipped"`
+		UnreportedBareIdentifiers struct {
+			Ambiguous  int `json:"ambiguous"`
+			Unresolved int `json:"unresolved"`
+		} `json:"unreported_bare_identifiers"`
 	} `json:"summary"`
 	Analyzers   []diag.AnalyzerStatus `json:"analyzers"`
 	Diagnostics []diag.Diagnostic     `json:"diagnostics"`

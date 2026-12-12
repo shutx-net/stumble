@@ -45,6 +45,7 @@ type command struct {
 var commands = []command{
 	{name: "init", summary: "create .stumble/config.toml", run: runInit},
 	{name: "analyzers", summary: "list the analyzers and their capabilities", needsRoot: true, run: runAnalyzers},
+	{name: "discover", summary: "list the references found in documents and how they resolve (writes nothing)", needsRoot: true, run: runDiscover},
 	{name: "check", summary: "check documentation references (writes nothing)", needsRoot: true, run: runCheck},
 }
 

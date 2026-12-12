@@ -28,7 +28,7 @@ func TestRenderText(t *testing.T) {
 		"        Link target `x.md` does not exist.\n" +
 		"        Also at lines 9, 12.\n" +
 		"\n" +
-		"1 error, 0 warnings, 0 notices; 0 suppressed, 3 skipped\n"
+		"1 error, 0 warnings, 0 notices; 0 suppressed, 3 skipped, 0 unreported bare identifiers\n"
 	if b.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
 	}
@@ -39,7 +39,7 @@ func TestRenderTextEmptyAndLinkLocation(t *testing.T) {
 	if err := RenderText(&b, &Report{}); err != nil {
 		t.Fatal(err)
 	}
-	want := "No problems found.\n\n0 errors, 0 warnings, 0 notices; 0 suppressed, 0 skipped\n"
+	want := "No problems found.\n\n0 errors, 0 warnings, 0 notices; 0 suppressed, 0 skipped, 0 unreported bare identifiers\n"
 	if b.String() != want {
 		t.Errorf("got %q want %q", b.String(), want)
 	}

@@ -173,6 +173,19 @@ func (s Skipped) Total() int {
 	return s.OutsideRepository + s.URL + s.Excluded
 }
 
+// UnreportedBare counts the bare identifiers that are not reported one by one
+// because they did not resolve uniquely, once per document and text
+// (init-plan section 7).
+type UnreportedBare struct {
+	Ambiguous  int
+	Unresolved int
+}
+
+// Total returns the number of unreported bare identifiers.
+func (u UnreportedBare) Total() int {
+	return u.Ambiguous + u.Unresolved
+}
+
 // AnalyzerStatus reports one analyzer of the run.
 type AnalyzerStatus struct {
 	Name   string `json:"name"`
@@ -185,7 +198,9 @@ type Report struct {
 	Diagnostics []Diagnostic
 	Suppressed  int
 	Skipped     Skipped
-	Analyzers   []AnalyzerStatus
+	// UnreportedBare counts bare identifiers that are ambiguous or unresolved.
+	UnreportedBare UnreportedBare
+	Analyzers      []AnalyzerStatus
 }
 
 func (d *Diagnostic) docPath() string {

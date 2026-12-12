@@ -16,6 +16,7 @@ import (
 	"github.com/shutx-net/stumble/internal/analyzer"
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
+	"github.com/shutx-net/stumble/internal/index"
 	"github.com/shutx-net/stumble/internal/markdown"
 	"github.com/shutx-net/stumble/internal/repo"
 )
@@ -48,6 +49,13 @@ type Analysis struct {
 type Output struct {
 	Report   *diag.Report
 	Analysis Analysis
+	// Index is the symbol and path index of the run.
+	Index *index.Index
+	// Documents holds the parsed documents by path.
+	Documents map[string]*markdown.Document
+	// References is the inline-code reference pass: every extracted
+	// reference with its resolution, and the spans that were not checked.
+	References References
 }
 
 // Run scans the repository under root and checks the relative links of every
@@ -84,7 +92,9 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		}
 		reportAnalysis(&out.Analysis, cfg, report)
 	}
+	out.Index = index.Build(tree, languageResults(out.Analysis.Outcome))
 	docs := &docCache{tree: tree, parsed: map[string]*markdown.Document{}}
+	out.Documents = map[string]*markdown.Document{}
 	for _, docPath := range tree.Documents {
 		src, err := tree.ReadFile(docPath)
 		if err != nil {
@@ -92,10 +102,25 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		}
 		doc := markdown.Parse(docPath, src)
 		docs.parsed[docPath] = doc
+		out.Documents[docPath] = doc
 		checkLinks(doc, docs, cfg, report)
+		checkReferences(doc, out.Index, cfg, report, &out.References)
 	}
+	sortReferences(out.References.All)
 	report.Sort()
 	return out, nil
+}
+
+// languageResults keys the analyzer results by language scheme, the form the
+// index takes them in.
+func languageResults(out analyzer.Outcome) map[string]analyzer.Result {
+	results := map[string]analyzer.Result{}
+	for _, r := range out.Runs {
+		for _, lang := range r.Info.Languages {
+			results[lang] = r.Result
+		}
+	}
+	return results
 }
 
 // requiredFailure returns an error for the first analyzer that is configured

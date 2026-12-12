@@ -323,7 +323,7 @@ func TestWorkItem1_JSONAndTextShowTheSameDiagnostics(t *testing.T) {
 		"        Link target `../nope.md` does not exist.\n" +
 		"        Also at line 5.\n" +
 		"\n" +
-		"4 errors, 0 warnings, 0 notices; 0 suppressed, 1 skipped\n"
+		"4 errors, 0 warnings, 0 notices; 0 suppressed, 1 skipped, 0 unreported bare identifiers\n"
 	if text := testkit.Run(t, dir, "check"); text.Code != 1 || text.Stdout != wantText {
 		t.Errorf("text output (exit %d):\n%s\nwant:\n%s", text.Code, text.Stdout, wantText)
 	}
@@ -332,7 +332,7 @@ func TestWorkItem1_JSONAndTextShowTheSameDiagnostics(t *testing.T) {
 func TestWorkItem1_NoProblemsOutput(t *testing.T) {
 	dir := testkit.NewRepo(t, map[string]string{"README.md": "[docs](docs)\n", "docs/a.md": "# A\n"})
 	res := testkit.Run(t, dir, "check")
-	want := "No problems found.\n\n0 errors, 0 warnings, 0 notices; 0 suppressed, 0 skipped\n"
+	want := "No problems found.\n\n0 errors, 0 warnings, 0 notices; 0 suppressed, 0 skipped, 0 unreported bare identifiers\n"
 	if res.Code != 0 || res.Stdout != want {
 		t.Errorf("exit %d, output %q", res.Code, res.Stdout)
 	}
