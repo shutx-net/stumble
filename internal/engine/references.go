@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/shutx-net/stumble/internal/baseline"
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
 	"github.com/shutx-net/stumble/internal/index"
@@ -35,6 +36,12 @@ type Reference struct {
 	// Reported is false for a bare identifier that is ambiguous or
 	// unresolved: it is only counted (init-plan section 7).
 	Reported bool
+	// Texts lists the distinct written texts of the occurrences, in first-seen
+	// order. A record is made per written text.
+	Texts []string
+	// Unrecorded lists the texts that have no record in baseline.lock; it is
+	// empty when the reference is fully recorded.
+	Unrecorded []string
 }
 
 // refKey identifies the occurrences that make one Reference.
@@ -43,7 +50,7 @@ type refKey struct{ normalized, form string }
 // checkReferences classifies and resolves the inline code of one document,
 // appends its references to refs, counts the spans that are not checked and
 // maps the resolution states to diagnostics (init-plan section 7.1).
-func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Config, report *diag.Report, out *References) {
+func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Config, recorded map[baseline.Key]*baseline.Reference, report *diag.Report, out *References) {
 	groups := map[refKey]*Reference{}
 	var order []*Reference
 	for _, sp := range doc.CodeSpans {
@@ -80,11 +87,25 @@ func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Confi
 			order = append(order, g)
 		}
 		g.Lines = append(g.Lines, sp.Line)
+		if !slices.Contains(g.Texts, sp.Text) {
+			g.Texts = append(g.Texts, sp.Text)
+		}
 	}
 	for _, g := range order {
 		slices.Sort(g.Lines)
 		g.Lines = slices.Compact(g.Lines)
 		g.Line = g.Lines[0]
+		for _, t := range g.Texts {
+			if _, ok := recorded[baseline.Key{Document: doc.Path, Text: t}]; !ok {
+				g.Unrecorded = append(g.Unrecorded, t)
+			}
+		}
+		// A recorded text is judged by its record (judgeRecords), never by
+		// re-resolving it.
+		if len(g.Unrecorded) == 0 {
+			out.All = append(out.All, *g)
+			continue
+		}
 		if g.Form == reference.FormBare && (g.State == reference.StateAmbiguous || g.State == reference.StateUnresolved) {
 			g.Reported = false
 			if g.State == reference.StateAmbiguous {
@@ -94,7 +115,9 @@ func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Confi
 			}
 		}
 		if g.Reported {
-			if d, ok := referenceDiagnostic(g, cfg); ok {
+			shown := *g
+			shown.Text = g.Unrecorded[0]
+			if d, ok := referenceDiagnostic(&shown, cfg); ok {
 				report.Diagnostics = append(report.Diagnostics, d)
 			}
 		}

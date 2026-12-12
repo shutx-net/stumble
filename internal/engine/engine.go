@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/shutx-net/stumble/internal/analyzer"
+	"github.com/shutx-net/stumble/internal/baseline"
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
 	"github.com/shutx-net/stumble/internal/index"
@@ -56,6 +57,10 @@ type Output struct {
 	// References is the inline-code reference pass: every extracted
 	// reference with its resolution, and the spans that were not checked.
 	References References
+	// Lock is the baseline.lock of the run, as read; the engine never writes it.
+	Lock *baseline.Lock
+	// Records is the judgment of every record of Lock, in file order.
+	Records []RecordStatus
 }
 
 // Run scans the repository under root and checks the relative links of every
@@ -79,8 +84,13 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scan repository: %w", err)
 	}
+	lock, err := baseline.Read(root)
+	if err != nil {
+		return nil, err
+	}
+	recorded := lock.Index()
 	report := &diag.Report{}
-	out := &Output{Report: report}
+	out := &Output{Report: report, Lock: lock}
 	if o.registry != nil {
 		settings := make(map[string]analyzer.Setting, len(cfg.Analyzers))
 		for name, a := range cfg.Analyzers {
@@ -104,9 +114,10 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		docs.parsed[docPath] = doc
 		out.Documents[docPath] = doc
 		checkLinks(doc, docs, cfg, report)
-		checkReferences(doc, out.Index, cfg, report, &out.References)
+		checkReferences(doc, out.Index, cfg, recorded, report, &out.References)
 	}
 	sortReferences(out.References.All)
+	judgeRecords(out, cfg)
 	report.Sort()
 	return out, nil
 }

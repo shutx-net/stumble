@@ -489,6 +489,9 @@ Phase 0 で whiteroom（文書 32 ファイル、8876 行）に適用した結�
 - 記録済みの参照は、テキストの再解決ではなく、記録した解決先 ID の存在で判定する。後から同名のシンボルが増えても曖昧にならない。
 - `record` が記録を取り除くのは、文書から参照テキストがなくなった場合だけである。解決先が消えた記録を取り除いたり、別の解決先へ付け替えたりしない。そうしなければ、`record` の実行で `BROKEN_REFERENCE` を消せてしまう。
 - 記録した解決先が消え、同じテキストが別のシンボルへ一意に解決できる場合（パッケージの移動など）も `BROKEN_REFERENCE` とし、新しい候補を提示する。付け替えは `record --update` で対象を指定して行う。
+- 記録の範囲（確定）: `record` は、一意に解決できた推定参照をすべて記録する。パス形式・ファイル名形式・修飾名・呼び出し形式・単独の識別子のいずれも対象である。曖昧な参照と未解決の参照は記録しない。抑制された参照（§10.1）も記録しない。
+- 記録済みの参照は、そのテキストが文書内のコードスパンとして残っている限り、そのスパンが抽出規則（§7）の形式に当たらなくなっても、記録した解決先で判定する。たとえばパス形式の参照 `internal/store/x.go` を記録したあと `internal/` ごと削除すると、スパンは先頭のセグメントが実在しないためパス形式に当たらなくなるが、記録があるため `BROKEN_REFERENCE`（解決先 `internal/store/x.go` が存在しない）として検出する。`record` が記録を取り除くのは、文書が走査されなくなった場合、またはそのテキストのコードスパンが文書に一つも残っていない場合だけである。
+- Phase 0 の測定（[`phase0-results.md`](phase0-results.md) §5.3 項目 1）ではパス形式を自動記録の対象から外していたが、Phase 0 のチェックポイント（2026-12-13）で変更した。パス形式も記録することで、先頭のディレクトリごとの削除を検出できるためである。
 - 記録は Git がなくても機能する。
 
 この方式には限界がある。導入時点ですでに解決できない推定参照は、過去に何を指していたかを確認できないため、`BROKEN_REFERENCE` にはならず `UNRESOLVED_REFERENCE` に留まる。Git 履歴を用いた補完（文書の該当行が書かれた時点での定義の確認）は Phase 3 で検討する。
@@ -829,7 +832,14 @@ fingerprint_schema = 1
 [[references]]
 document = "docs/storage.md"
 text = "PutObject()"
+kind = "symbol"
 target = "go:example.org/stumble/internal/storage:PutObject()."
+
+[[references]]
+document = "docs/storage.md"
+text = "internal/storage/hash.go"
+kind = "path"
+target = "internal/storage/hash.go"
 
 [[accepted]]
 link = "storage-hash-algorithm"
@@ -838,6 +848,15 @@ section_digest = "sha256:<section-digest>"
 signature_digest = "sha256:<signature-digest>"
 body_digest = "sha256:<body-digest>"
 ```
+
+`baseline.lock` の書式は固定であり、同じ内容からは常に同じバイト列を書き出す（TOML ライブラリのエンコーダーは使わず、Stumble 自身の書き出し処理で出力する）。
+
+- 先頭に `version = 1` と `fingerprint_schema = 1` を置く。
+- `[[references]]` のキーの順序は `document`、`text`、`kind`、`target`。`kind` は `symbol`（`target` はシンボル ID）または `path`（`target` はリポジトリ内のパス）。`kind` により、解決先がパスかシンボル ID かを推測せずに判定できる。
+- `[[references]]` は `document`、`text`、`target` の順に並べる。`[[references]]` のブロックを `[[accepted]]` のブロックより前に置く。
+- ブロックの間と先頭部の後は空行一行とする。改行は LF、末尾は改行一つで終える。
+- 文字列は TOML の基本文字列として書き、`"` と `\` と制御文字をエスケープする。非 ASCII 文字はそのまま書く。
+- 読み込みでは未知のキーを拒否する（終了コード 2）。
 
 ## 12. CLI design
 
@@ -1119,7 +1138,6 @@ WhiteRoom のような実際のリポジトリで試験運用し、誤検知、�
 
 ## 17. Open design questions
 
-- 推定参照のうち、自動的に記録してよい範囲。
 - シンボル ID の改名・移動時の扱い。文法は SCIP の記述子に基づく形に確定した（§5.2）。曖昧さ解消子（オーバーロード）の使い方は Phase 2 で、二つ目の言語とともに決める。SCIP のシンボル文字列との変換は必要になった時点で検討する。
 - セクション ID の安定性と、明示的な永続 ID の記法。スラッグとアンカーの規則は GitHub 方式に確定した（§5.1、§7.4）。GitHub 以外のレンダラーのアンカー方言への対応（解決規則の選択）は Phase 2 の選択肢とする。
 - 構文だけから計算する signature は、型エイリアスの先の型の変更を検知しない。型を解決した signature（precise モード、Phase 2）が必要になるか。Go の正規化規則と、関数以外のシンボルの signature と body の区分は確定した（§8.4）。
