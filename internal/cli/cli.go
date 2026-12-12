@@ -9,6 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/shutx-net/stumble/internal/analyzer"
+	"github.com/shutx-net/stumble/internal/analyzer/builtin"
 )
 
 // Env is the environment of one invocation.
@@ -16,6 +19,19 @@ type Env struct {
 	// Dir is the working directory.
 	Dir            string
 	Stdout, Stderr io.Writer
+	// Analyzers are the analyzers of the run. Nil means the built-in
+	// analyzers; an empty, non-nil slice means none. Tests use it to plug in
+	// a test analyzer without touching the engine.
+	Analyzers []analyzer.Analyzer
+}
+
+// registry builds the analyzer registry of the invocation.
+func (e Env) registry() (*analyzer.Registry, error) {
+	analyzers := e.Analyzers
+	if analyzers == nil {
+		analyzers = builtin.Analyzers()
+	}
+	return analyzer.New(analyzers...)
 }
 
 type command struct {
@@ -28,6 +44,7 @@ type command struct {
 
 var commands = []command{
 	{name: "init", summary: "create .stumble/config.toml", run: runInit},
+	{name: "analyzers", summary: "list the analyzers and their capabilities", needsRoot: true, run: runAnalyzers},
 	{name: "check", summary: "check documentation references (writes nothing)", needsRoot: true, run: runCheck},
 }
 
@@ -68,7 +85,7 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "commands:")
 	for _, c := range commands {
-		_, _ = fmt.Fprintf(w, "  %-8s%s\n", c.name, c.summary)
+		_, _ = fmt.Fprintf(w, "  %-11s%s\n", c.name, c.summary)
 	}
 }
 

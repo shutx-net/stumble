@@ -28,7 +28,11 @@ func runCheck(env Env, root string, args []string) int {
 	if err != nil {
 		return fail(env, "%v", err)
 	}
-	report, err := engine.Run(root, cfg)
+	reg, err := env.registry()
+	if err != nil {
+		return fail(env, "%v", err)
+	}
+	report, err := engine.Run(root, cfg, engine.WithRegistry(reg))
 	if err != nil {
 		return fail(env, "%v", err)
 	}

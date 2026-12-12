@@ -181,7 +181,30 @@ docs/storage.md#content-addressable-storage/hash-algorithm
 
 行番号、ファイルパス、関数本体のハッシュをシンボル ID に使用しない。通常のコード変更やファイル移動で追跡対象が別物にならないようにする。改名などで ID の継続性を確定できない場合は再確認を要求する。
 
-ID の文法は、名前空間・型・メソッド・値を区別でき、オーバーロードを持つ言語では引数プロファイルなどの識別子を加えられるものにする。Go にはオーバーロードがないため、Go だけを基準に設計すると不足しやすい。文法の検討には SCIP のシンボル文法を参考にする（§17）。
+ID の文法は、名前空間・型・メソッド・値を区別でき、オーバーロードを持つ言語では引数プロファイルなどの識別子を加えられるものにする。Go にはオーバーロードがないため、Go だけを基準に設計すると不足しやすい。そこで SCIP のシンボル文法のうち、名前空間と記述子（descriptor）の部分を取り入れる。確定した文法は次のとおり（作業項目 3）。
+
+```text
+<language>:<namespace>:<descriptors>
+```
+
+- **language**: アナライザーが宣言する言語 ID（Go は `go`）。
+- **namespace**: その言語のパッケージ・モジュールの名前。Go ではインポートパス（`example.org/stumble/internal/storage`）。
+- **descriptors**: SCIP の記述子の接尾辞を連ねたもの。
+
+| 対象 | 記述子 | 例 |
+|---|---|---|
+| 型（構造体、インターフェース、エイリアスを含む） | `Name#` | `Store#` |
+| 関数 | `Name().` | `ComputeHash().` |
+| メソッド（値レシーバー・ポインターレシーバーを区別しない） | `Type#Name().` | `Store#Put().` |
+| 定数・変数 | `Name.` | `MaxSize.` |
+| 構造体のフィールド | `Type#Field.` | `Store#Root.` |
+| インターフェースのメソッド | `Type#Name().` | `Reader#Read().` |
+
+- SCIP の曖昧さ解消子（`Name(+1).`）は、オーバーロードを持つ言語（Ada など）のために予約する。Go は使わない。Phase 2 で、二つ目の言語の実装とともに確定する。
+- 識別子が `[A-Za-z0-9_$+-]` の外の文字を含む場合は、SCIP と同じくバッククォートで囲む（`` `日本語`. ``）。
+- 型パラメーターは ID に含めない。Go では型パラメーターを持つ型や関数も、名前だけで識別できるためである。
+- SCIP のシンボル文字列そのもの（scheme、manager、package 名、version を含む形）は採用しない。ID が短く保たれ、リリースのたびに変わらないようにするためである。SCIP への変換が必要になれば、`links.toml` の ID はそのまま使い、出力時に補う。
+- ID は、コアが解析しない不透明な文字列として扱う。文書中の参照との照合には、アナライザーが返す `lookup_names`（`Name`、`Type.Name`、`pkg.Type.Name` など）だけを用いる。
 
 同じ ID に複数の定義がある場合（ビルド条件ごとの実装など）は、一つのシンボルの変種として扱う。フィンガープリントはすべての変種から計算し、実行環境で選ばれる一つに依存させない（§8）。
 
@@ -303,16 +326,22 @@ command = "/usr/local/bin/stumble-analyzer-ada"
 
 ### 6.6 Normalized analyzer output
 
-以下はアナライザー出力の概念例である（実際の形式は未確定）。プロセス内・外部プロセスのどちらでも同じモデルを用いる。
+以下は Phase 1（作業項目 3）で確定した出力の形である。プロセス内・外部プロセスのどちらでも同じモデルを用いる。実装は `internal/analyzer` にあり、すべての型が JSON にそのまま変換できる（インターフェースや関数を持たない）。外部プロセス方式（Phase 2）のプロトコルは、この形を変えずに載せる。
 
 ```json
 {
   "status": "complete",
+  "mode": "syntactic",
   "symbols": [
     {
-      "id": "go:example.org/stumble/internal/storage:ComputeHash",
+      "id": "go:example.org/stumble/internal/storage:ComputeHash().",
       "name": "ComputeHash",
       "kind": "function",
+      "namespace": "example.org/stumble/internal/storage",
+      "package_name": "storage",
+      "exported": true,
+      "callable": true,
+      "lookup_names": ["ComputeHash", "storage.ComputeHash"],
       "definitions": [
         {"path": "internal/storage/hash.go", "range": {"start_line": 12, "end_line": 14}}
       ],
@@ -322,12 +351,20 @@ command = "/usr/local/bin/stumble-analyzer-ada"
       }
     }
   ],
-  "references": [],
-  "diagnostics": []
+  "diagnostics": [],
+  "skipped": []
 }
 ```
 
-コアが期待する出力形式、決定論的な結果、パス・範囲・ID の正当性、フィンガープリントの互換性を検証する適合テストを提供する。
+- `status` は `complete`、`partial`、`failed`。`partial` は一部のファイルを解析できなかったこと、`failed` は解析そのものに失敗したことを示す。どちらも `ANALYSIS_INCOMPLETE` として報告され、参照切れや成功とは区別される（§10）。
+- `kind` は `function`、`method`、`type`、`constant`、`variable`、`field`。インターフェースのメソッドは `method`、構造体のフィールドは `field` で、`container` に所有する型の名前を持つ。
+- `lookup_names` は、コアが文書中の参照テキストと照合する完全一致の文字列である。言語に依存しない。コアは ID を解析しない。Go では、トップレベルの宣言が `Name` と `pkg.Name`、メソッドが `Name`、`Type.Name`、`pkg.Type.Name`、フィールドとインターフェースのメソッドが `Type.Member` と `pkg.Type.Member` である（メンバーは裸の名前では解決しない）。
+- `definitions` は、同じ ID の定義をすべて含む（§5.2 の変種）。各定義は、リポジトリ相対パスと 1 始まりの行範囲（宣言の最初のトークンから最後のトークンまで。ドキュメントコメントは含めない。グループ化された宣言の中の仕様は、その仕様だけ）を持つ。
+- `skipped` は、解析対象としなかったファイルとその理由（例: `foreign_package`）で、診断ではない。`diagnostics` は解析できなかった箇所（`path` と `message`）で、`partial` の理由になる。
+- 出力は決定論的でなければならない。`symbols` は ID の昇順、`definitions` はパス、行の順、`diagnostics` と `skipped` はパスの順に並べ、入力ファイルの順序に依存しない。
+- アナライザーは、境界を通る情報として正規化モデル、能力の宣言（§6.4）、アナライザーの選択だけを受け取り、返す。リポジトリのファイルは、コアが渡す `io/fs.FS`（リポジトリルートを根とする）を通してだけ読み、絶対パスやプロセスの環境には触れない。
+
+コアは `analyzer.Validate` で、出力の形式、ID の一意性と言語の接頭辞、定義のパスと範囲の正当性、フィンガープリントのキーと宣言した能力の整合を検証する。不正な出力は `failed` として扱う。適合テスト（`internal/analyzer/analyzertest`）は、これに加えて、同じ入力に対する結果の一致、入力ファイルの順序への非依存、JSON の往復による不変性、行範囲がファイルの行数に収まることを検証する。Go アナライザーとテスト用アナライザーは、同じ適合テストを通る。
 
 ### 6.7 Go analyzer
 
@@ -341,6 +378,23 @@ command = "/usr/local/bin/stumble-analyzer-ada"
 - パッケージをまたぐ参照や呼び出し関係は解決しない（`dependency_graph`、`type_resolution` は `false`）。
 
 シンボル ID と signature / body のフィンガープリントは、このモードで得られる。
+
+**対象範囲（作業項目 3 で確定）**
+
+- `_test.go` ファイルは解析しない。文書がテストファイルをパスで参照した場合は、通常のパス参照として解決される（シンボルの解析とは無関係）。
+- ディレクトリごとに、パッケージを一つ選ぶ。宣言しているテスト以外のファイルが最も多いパッケージ名とし、同数のときは辞書順で最小の名前とする。別のパッケージを宣言するファイル（`//go:build ignore` を付けた `package main` のスクリプトなど）は解析せず、`skipped`（理由 `foreign_package`）として数える。診断にはしない。
+- `init` 関数と、`_` で宣言されたものはシンボルを作らない（`init` は複数あってよく、名前で参照できない）。
+- ディレクトリ名が `testdata`、`vendor`、または `.` か `_` で始まるものは、設定の除外に関係なく解析しない。
+- シンボルにするのは、トップレベルの関数、メソッド（値レシーバーとポインターレシーバーを区別しない）、型（エイリアスとインターフェースを含む）、定数、変数、構造体のフィールド、インターフェースのメソッドである。フィールドとインターフェースのメソッドは、`Type.Member`（および `pkg.Type.Member`）でだけ解決し、裸の名前では解決しない。
+- 構文エラーのあるファイルはシンボルを作らず、診断を付けて `partial` とする。
+- precise モードは Phase 1 では常に syntactic にフォールバックし、`ANALYSIS_INCOMPLETE` を報告する（§6.3）。
+
+**複数モジュール**
+
+- 除外されないディレクトリにある `go.mod` は、すべてモジュールのルートとする。ファイルは、最も近い祖先の `go.mod` に属する。インポートパスは、モジュールパスにルートからの相対ディレクトリを足したものである。
+- 入れ子のモジュールは、外側のモジュールから除外される（外側のモジュールのシンボルにならない）。
+- `go.work` は無視する。`go.mod` は `module` 指令だけを読む。
+- どの `go.mod` にも属さない `.go` ファイルは解析せず、ディレクトリごとに診断を付けて `ANALYSIS_INCOMPLETE`（`partial`）とする。
 
 **precise モード（明示的に有効化、Phase 2）** は `go/packages` による型解析を用いる。`go/packages` は既定で `go` コマンドに処理を委ねる。`go` コマンドは既定の設定で、必要なモジュールやツールチェーンを自動的にダウンロードする。また `GOPACKAGESDRIVER` 環境変数で指定された外部ドライバーを使用する。このため precise モードでは次を守る。
 
@@ -544,6 +598,14 @@ Git コミットは任意の追跡情報であり、未コミット変更があ�
 
 `required = true` と設定したアナライザーが失敗した場合は、重大度の設定にかかわらず検査を完了できない状態（終了コード `2`）とする。
 
+`ANALYSIS_INCOMPLETE`（作業項目 3）は、アナライザーごとに一つの診断にまとめ、影響を受けたパスを最大 10 件、詳細の行に列挙する。次の場合に出す。いずれも `BROKEN_REFERENCE` にはならず、成功とも見なさない。
+
+- `config.toml` に書かれたアナライザーが、このビルドに存在しない（`Analyzer "ada" is not available in this build.`）。
+- アナライザーが `partial` または `failed` を返した（§6.6）。構文エラーのファイル、モジュールに属さない Go ファイルなど。アナライザーの出力が §6.6 の検証に通らない場合も `failed` として扱う。
+- `mode = "precise"` が指定された（Phase 1 では常に syntactic で解析する。§6.3）。
+
+`required = true` の扱いは `failed` の場合だけである。`partial` と、存在しないアナライザー（`required` の値にかかわらず）は `ANALYSIS_INCOMPLETE` のままで、終了コードは `[policy] fail_on` と重大度の設定だけで決まる。
+
 診断には rule ID、severity、文書の位置、関連するコードの位置、変更されたフィンガープリント、検出根拠を含める。同じ原因から派生した診断は集約する。
 
 リンクのない文書を直ちに孤立・不要と判定しない。導入手順、運用ガイド、設計判断の履歴など、コードとの直接的な関係を必要としない文書も存在する。`ORPHANED_SECTION` は以前の関係を失った場合のレビュー候補であり、自動削除の根拠ではない。
@@ -691,7 +753,7 @@ AI エージェント向けの指示ファイル（`CLAUDE.md`、`AGENTS.md` な
 [[links]]
 id = "storage-hash-algorithm"
 section = "docs/storage.md#content-addressable-storage/hash-algorithm"
-target = "go:example.org/stumble/internal/storage:ComputeHash"
+target = "go:example.org/stumble/internal/storage:ComputeHash()."
 relation = "describes"
 watch = ["signature", "body"]
 ```
@@ -706,7 +768,7 @@ fingerprint_schema = 1
 [[references]]
 document = "docs/storage.md"
 text = "PutObject()"
-target = "go:example.org/stumble/internal/storage:PutObject"
+target = "go:example.org/stumble/internal/storage:PutObject()."
 
 [[accepted]]
 link = "storage-hash-algorithm"
@@ -759,7 +821,7 @@ stumble adopt
 ```text
 ERROR   BROKEN_REFERENCE  docs/storage.md:42
         Recorded reference `DeleteObject()` no longer resolves.
-        Recorded target: go:example.org/stumble/internal/storage:DeleteObject
+        Recorded target: go:example.org/stumble/internal/storage:DeleteObject().
 
 WARN    STALE_CODE        storage-hash-algorithm
         docs/storage.md#content-addressable-storage/hash-algorithm
@@ -786,6 +848,7 @@ CLI の終了コードは次のような区別を想定する。
 - **フラグ**: `-flag` と `--flag` のどちらも受け付け、位置引数の前後のどちらにも置ける（`accept <id> --doc-still-accurate`）。`--` 以降はすべて位置引数とする。
 - **終了コード**: `1` は、`[policy] fail_on` 以上の重大度の診断が一つでもあるとき。`2` は設定・使い方・実行時のエラー。重大度が `off` の診断は出力せず、終了コードにも影響しない。
 - **エラー表示**: エラーは `stumble: <message>` として標準エラーに出す。設定ファイルのエラーは `.stumble/config.toml` を名指しする。
+- **`analyzers list`**（作業項目 3）: `.stumble/config.toml` を読み、このビルドに登録されたアナライザーを名前順に表示する。1 行目は `<name>  <version>  mode=<実効モード>  required=<true|false>`、続く 2 行はインデントして、`languages=<..>  extensions=<..>  fingerprint_schema=<n>` と、能力（`symbol_index=true signature_fingerprint=false ...`）を出す。precise が指定されているときは、1 行目の末尾に `(precise requested; using syntactic)` を付ける。設定にあって登録されていないアナライザーは `<name>  (not available)` と表示する。終了コードは、成功で `0`、設定エラーで `2`。
 - **人間向けの出力**: 診断ごとに 1 行目を `%-8s%-16s  %s`（ラベル、rule ID、位置）で出す。ラベルは `ERROR`、`WARN`、`NOTICE`。位置は `path:line`、リンク診断ではリンク ID。続けて詳細の行を 8 桁のインデントで出し、診断の間を空行で区切る。同じ原因の繰り返しは `Also at lines 12, 30.`（1 件のときは `Also at line 12.`）の行にまとめる。最後に空行を置き、集計行 `N errors, N warnings, N notices; N suppressed, N skipped` を出す（1 件のときは単数形）。診断がなければ集計の前に `No problems found.` を出す。`skipped` は、URL、リポジトリの外、除外パスの参照の合計である。
 
 ```text
@@ -859,8 +922,8 @@ JSON は安定したスキーマを用意し、将来的に SARIF 出力を追�
 }
 ```
 
-- `analyzers` は `{name, mode, status}` の配列、`diagnostics` は診断の配列で、どちらも空のときは `[]` とする。
-- 診断のキーは `rule`、`severity`（`error`、`warning`、`notice`）、`message`、`document`（`path`、`line`、`section`）、`occurrences`、`link`、`reference`（`text`、`form`、`provenance`、`recorded`）、`target`（`id`、`path`、`line`）、`recorded_target`、`changed`、`candidates`、`links`。`rule`、`severity`、`message` 以外は、値があるときだけ出力する。
+- `analyzers` は `{name, mode, status}` の配列（アナライザー名の昇順）、`diagnostics` は診断の配列で、どちらも空のときは `[]` とする。`mode` は実際に解析したモード、`status` は `complete`、`partial`、`failed`、または設定にあって登録されていない場合の `unavailable`。
+- 診断のキーは `rule`、`severity`（`error`、`warning`、`notice`）、`message`、`document`（`path`、`line`、`section`）、`analyzer`（文書の位置を持たない `ANALYSIS_INCOMPLETE` の対象アナライザー名）、`occurrences`、`link`、`reference`（`text`、`form`、`provenance`、`recorded`）、`target`（`id`、`path`、`line`）、`recorded_target`、`changed`、`candidates`、`links`。`rule`、`severity`、`message` 以外は、値があるときだけ出力する。
 - `occurrences` は、同じ原因の繰り返しのうち `document.line` 以外の行を昇順に並べる。同じ文書内の同じリンク先の繰り返しは一つの診断に集約する。
 - 診断は、文書パス、行、rule、リンク、参照テキストの順に整列する。同じ入力から常に同じ出力が得られる。
 - 互換性の規則: 項目の追加は `schema_version` を変えない。既存の項目の削除、型や意味の変更は `schema_version` を上げる。利用者は未知のキーを無視する。
@@ -990,14 +1053,14 @@ WhiteRoom のような実際のリポジトリで試験運用し、誤検知、�
 ## 17. Open design questions
 
 - 推定参照のうち、自動的に記録してよい範囲。一般的な語と一致する名前や、修飾のない短い名前の扱い。
-- シンボル ID の文法。SCIP のシンボル文法と互換にするか。改名・移動時の扱い。
+- シンボル ID の改名・移動時の扱い。文法は SCIP の記述子に基づく形に確定した（§5.2）。曖昧さ解消子（オーバーロード）の使い方は Phase 2 で、二つ目の言語とともに決める。SCIP のシンボル文字列との変換は必要になった時点で検討する。
 - セクション ID の安定性と、明示的な永続 ID の記法。スラッグとアンカーの規則は GitHub 方式に確定した（§5.1、§7.4）。GitHub 以外のレンダラーのアンカー方言への対応（解決規則の選択）は Phase 2 の選択肢とする。
 - 言語別の正規化規則。構文だけから計算する signature で十分か。
 - 関数以外のシンボル（型、定数、インターフェース）における signature と body の区分。既定の監視対象（§8.1）の意味がこれに依存する。
-- Go の syntactic モードの対象範囲。`_test.go`、別のパッケージを宣言する `//go:build ignore` のファイル、複数の `init` 関数の扱い。
+- Go の syntactic モードで解析しない対象（`_test.go`）を、将来どこまで広げるか。範囲そのものは確定した（§6.7）。
 - ベースラインがマージで衝突したときの解消手順。
 - 外部アナライザーの配布・固定方式と、名前から実行ファイルへの対応付けを置く場所。
-- モノレポ、複数モジュール、生成コード、vendor の解析範囲。
+- 生成コードの扱い。複数モジュールと vendor は確定した（§6.7）。`go.work` による複数モジュールの結合は Phase 2 以降で検討する。
 - precise モードで対象とするビルド構成の指定方法。
 - 解析の完全性と CI の失敗ポリシーの初期値。Phase 0 の測定結果で見直す。
 - 配布形態。

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/shutx-net/stumble/internal/analyzer"
 	"github.com/shutx-net/stumble/internal/cli"
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
@@ -72,11 +73,19 @@ type Result struct {
 	Stdout, Stderr string
 }
 
-// Run runs `stumble args...` in dir without starting a process.
+// Run runs `stumble args...` in dir without starting a process, with the
+// built-in analyzers.
 func Run(t testing.TB, dir string, args ...string) Result {
 	t.Helper()
+	return RunWith(t, dir, nil, args...)
+}
+
+// RunWith is Run with the given analyzers instead of the built-in ones (nil
+// keeps the built-in ones). It is how tests plug in a test analyzer.
+func RunWith(t testing.TB, dir string, analyzers []analyzer.Analyzer, args ...string) Result {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(cli.Env{Dir: dir, Stdout: &stdout, Stderr: &stderr}, args)
+	code := cli.Run(cli.Env{Dir: dir, Stdout: &stdout, Stderr: &stderr, Analyzers: analyzers}, args)
 	return Result{Code: code, Stdout: stdout.String(), Stderr: stderr.String()}
 }
 
@@ -105,7 +114,13 @@ type Report struct {
 // CheckJSON runs `check --format json` and decodes the output.
 func CheckJSON(t testing.TB, dir string) (Report, int) {
 	t.Helper()
-	res := Run(t, dir, "check", "--format", "json")
+	return CheckJSONWith(t, dir, nil)
+}
+
+// CheckJSONWith is CheckJSON with the given analyzers (see RunWith).
+func CheckJSONWith(t testing.TB, dir string, analyzers []analyzer.Analyzer) (Report, int) {
+	t.Helper()
+	res := RunWith(t, dir, analyzers, "check", "--format", "json")
 	var rep Report
 	if res.Stdout != "" {
 		if err := json.Unmarshal([]byte(res.Stdout), &rep); err != nil {

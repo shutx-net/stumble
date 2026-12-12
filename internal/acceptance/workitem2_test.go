@@ -20,6 +20,7 @@ func TestWorkItem2_BrokenAnchor(t *testing.T) {
 			"[h](other.md#EXISTING-HEADING)\n",
 		"docs/other.md": "# Other\n\n## Existing Heading\n\n## Setup\n\n## Setup\n\n<a id=\"x\"></a>\n",
 		"main.go":       "package main\n",
+		"go.mod":        "module example.org/fixture\n", // keeps the Go analyzer complete
 	})
 	rep, code := testkit.CheckJSON(t, dir)
 	if code != 1 {

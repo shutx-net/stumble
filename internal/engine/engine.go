@@ -4,13 +4,16 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/shutx-net/stumble/internal/analyzer"
 	"github.com/shutx-net/stumble/internal/config"
 	"github.com/shutx-net/stumble/internal/diag"
 	"github.com/shutx-net/stumble/internal/markdown"
@@ -19,14 +22,68 @@ import (
 
 var schemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
+// Option configures a run.
+type Option func(*options)
+
+type options struct {
+	registry *analyzer.Registry
+}
+
+// WithRegistry sets the analyzers of the run. Without it no analyzer runs.
+// The engine knows analyzers only through the registry, never by package.
+func WithRegistry(r *analyzer.Registry) Option {
+	return func(o *options) { o.registry = r }
+}
+
+// Analysis is the outcome of the analyzers of one run. Later work items build
+// the symbol index and the reference resolution on it.
+type Analysis struct {
+	Outcome analyzer.Outcome
+	// Symbols holds the symbols of every analyzer that did not fail, sorted
+	// by ID.
+	Symbols []analyzer.Symbol
+}
+
+// Output is everything one run produces.
+type Output struct {
+	Report   *diag.Report
+	Analysis Analysis
+}
+
 // Run scans the repository under root and checks the relative links of every
 // document. It never writes a file.
-func Run(root string, cfg *config.Config) (*diag.Report, error) {
+func Run(root string, cfg *config.Config, opts ...Option) (*diag.Report, error) {
+	out, err := Execute(root, cfg, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out.Report, nil
+}
+
+// Execute is Run that also returns the analysis. A failed analyzer configured
+// with required = true is a run error, whatever the severities say.
+func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	tree, err := repo.Scan(root, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("scan repository: %w", err)
 	}
 	report := &diag.Report{}
+	out := &Output{Report: report}
+	if o.registry != nil {
+		settings := make(map[string]analyzer.Setting, len(cfg.Analyzers))
+		for name, a := range cfg.Analyzers {
+			settings[name] = analyzer.Setting{Mode: a.Mode, Required: a.Required}
+		}
+		out.Analysis.Outcome = o.registry.Run(context.Background(), os.DirFS(root), tree.Files, settings)
+		if err := requiredFailure(out.Analysis.Outcome); err != nil {
+			return nil, err
+		}
+		reportAnalysis(&out.Analysis, cfg, report)
+	}
 	docs := &docCache{tree: tree, parsed: map[string]*markdown.Document{}}
 	for _, docPath := range tree.Documents {
 		src, err := tree.ReadFile(docPath)
@@ -38,7 +95,87 @@ func Run(root string, cfg *config.Config) (*diag.Report, error) {
 		checkLinks(doc, docs, cfg, report)
 	}
 	report.Sort()
-	return report, nil
+	return out, nil
+}
+
+// requiredFailure returns an error for the first analyzer that is configured
+// as required and failed.
+func requiredFailure(out analyzer.Outcome) error {
+	for _, r := range out.Runs {
+		if r.Required && r.Status == analyzer.StatusFailed {
+			reason := "no reason given"
+			if len(r.Result.Diagnostics) > 0 {
+				reason = r.Result.Diagnostics[0].Message
+			}
+			return fmt.Errorf("required analyzer %q failed: %s", r.Info.Name, reason)
+		}
+	}
+	return nil
+}
+
+// maxListedPaths is the number of affected paths an ANALYSIS_INCOMPLETE
+// diagnostic lists.
+const maxListedPaths = 10
+
+// reportAnalysis records the status of every analyzer, collects the symbols
+// and turns every analysis that is not complete into ANALYSIS_INCOMPLETE. It
+// never produces BROKEN_REFERENCE: an analysis that did not finish says
+// nothing about whether a reference is broken.
+func reportAnalysis(a *Analysis, cfg *config.Config, report *diag.Report) {
+	severity := cfg.Severity(diag.AnalysisIncomplete)
+	incomplete := func(name, message string, detail []string) {
+		if severity == diag.Off {
+			return
+		}
+		report.Diagnostics = append(report.Diagnostics, diag.Diagnostic{
+			Rule:     diag.AnalysisIncomplete,
+			Severity: severity,
+			Message:  message,
+			Analyzer: name,
+			Detail:   detail,
+		})
+	}
+	for _, r := range a.Outcome.Runs {
+		name := r.Info.Name
+		report.Analyzers = append(report.Analyzers, diag.AnalyzerStatus{Name: name, Mode: r.Mode, Status: r.Status})
+		if r.PreciseFallback {
+			incomplete(name, fmt.Sprintf("Analyzer %q: precise mode is not enabled; analyzed in syntactic mode.", name), nil)
+		}
+		switch r.Status {
+		case analyzer.StatusPartial:
+			incomplete(name, fmt.Sprintf("Analyzer %q returned partial results; some code is missing from the index.", name),
+				problemLines(r.Result.Diagnostics))
+		case analyzer.StatusFailed:
+			incomplete(name, fmt.Sprintf("Analyzer %q failed; its code is missing from the index.", name),
+				problemLines(r.Result.Diagnostics))
+		}
+		if r.Status != analyzer.StatusFailed {
+			a.Symbols = append(a.Symbols, r.Result.Symbols...)
+		}
+	}
+	for _, u := range a.Outcome.Unavailable {
+		report.Analyzers = append(report.Analyzers, diag.AnalyzerStatus{Name: u.Name, Mode: u.Mode, Status: analyzer.StatusUnavailable})
+		incomplete(u.Name, fmt.Sprintf("Analyzer %q is not available in this build.", u.Name), nil)
+	}
+	slices.SortFunc(a.Symbols, func(x, y analyzer.Symbol) int { return strings.Compare(x.ID, y.ID) })
+}
+
+// problemLines renders up to maxListedPaths analyzer diagnostics as detail
+// lines.
+func problemLines(ds []analyzer.Diagnostic) []string {
+	var lines []string
+	for i, d := range ds {
+		if i == maxListedPaths {
+			lines = append(lines, fmt.Sprintf("... and %d more.", len(ds)-maxListedPaths))
+			break
+		}
+		if d.Path == "" {
+			lines = append(lines, d.Message)
+		} else {
+			lines = append(lines, d.Path+": "+d.Message)
+		}
+	}
+	return lines
 }
 
 // docCache parses link targets on demand so each Markdown file is parsed once.

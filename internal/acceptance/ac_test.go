@@ -354,6 +354,7 @@ func TestWorkItem1_LinkTargetResolution(t *testing.T) {
 		}, "\n"),
 		"docs/my file.md": "x\n",
 		"src/main.go":     "package main\n",
+		"go.mod":          "module example.org/fixture\n", // keeps the Go analyzer complete
 	})
 	rep, _ := testkit.CheckJSON(t, dir)
 	var lines []int

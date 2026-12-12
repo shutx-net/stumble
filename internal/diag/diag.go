@@ -149,6 +149,7 @@ type Diagnostic struct {
 	Severity       Severity   `json:"severity"`
 	Message        string     `json:"message"`
 	Document       *Location  `json:"document,omitempty"`
+	Analyzer       string     `json:"analyzer,omitempty"`
 	Occurrences    []int      `json:"occurrences,omitempty"`
 	Link           string     `json:"link,omitempty"`
 	Reference      *Reference `json:"reference,omitempty"`

@@ -1,0 +1,4 @@
+func Hash sig=a1 body=b1
+type Store sig=a2 body=b2
+
+value Limit sig=a3 body=b3

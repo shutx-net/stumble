@@ -25,6 +25,9 @@ func location(d *Diagnostic) string {
 		return d.Link
 	}
 	if d.Document == nil {
+		if d.Analyzer != "" {
+			return "analyzer " + d.Analyzer
+		}
 		return ""
 	}
 	if d.Document.Line > 0 {
