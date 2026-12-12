@@ -5,6 +5,7 @@
 - Status: Draft / 初期構想
 - Scope: Documentation Drift Detection
 - Project name: Stumble
+- Updated: 2026-12-13
 
 ## 1. 背景
 
@@ -19,6 +20,8 @@
 - 複数言語を含むリポジトリでの解析方式の不統一。
 - AI エージェントが古い仕様を参照し、誤った実装判断を行うこと。
 
+この問題は広く観測されている。GitHub の上位 1000 プロジェクトを対象にした調査では、918 件中 265 件（28.9%）が現行版に古いコード要素への参照を含み、800 件中 658 件（82.3%）が履歴のどこかで含んでいた（Tan et al.、末尾の References 参照）。
+
 Stumble は、既存の Markdown ドキュメントとソースコードの関連性を追跡し、両者の乖離や、整合性を再確認すべき箇所を検出する OSS を目指す。
 
 ## 2. 目的とスコープ
@@ -28,8 +31,10 @@ Stumble は、既存の Markdown ドキュメントとソースコードの関�
 - 既存の Markdown を維持し、専用 DSL への移行を要求しない。
 - ドキュメントのセクションとコードのシンボルを関連付ける。
 - 現在の参照整合性と、承認済み状態からの変更を独立して検査する。
-- LLM を必要としない決定論的なコアを提供する。
-- 言語別アナライザーをプラグイン方式で追加・交換できるようにする。
+- LLM を必要としない決定論的なコアを提供する。同じ入力からは、実行環境によらず同じ診断を得る。
+- コアの検査エンジンを変更せずに、言語アナライザーを追加・交換できる境界を持つ。
+- 既定では解析対象をビルド・実行せず、依存取得やネットワークアクセスを行わない。
+- 既存のリポジトリへ段階的に導入できる。
 - CLI、CI/CD、AI コーディングエージェントから共通の診断結果を利用可能にする。
 - 診断の根拠と対象範囲を明示し、人間が確認できるようにする。
 
@@ -44,57 +49,88 @@ Stumble は、既存の Markdown ドキュメントとソースコードの関�
 - ドキュメントの自動生成・自動修正・自動削除。
 - 専用の Web UI、MCP サーバー、常駐サービス。
 
+また、既存プロジェクトのフォーク、コードの移植・流用、統合は行わない（§3.3）。
+
 ## 3. 基本思想
+
+### 3.1 二つの検査
 
 Stumble は、相補的な二つの検査方式を共通の解析基盤上に実装する。
 
 | 検査方式 | 比較対象 | 検出するもの |
 |---|---|---|
-| Reference Integrity | 現在のドキュメントと現在のコード | 参照切れ、解決不能なシンボル、リンク切れ |
-| Structural Drift | 承認済みの状態と現在の状態 | 関連コードの構造・シグネチャ・実装の変更 |
+| Reference Integrity | 現在のドキュメントと現在のコード。推定した参照については、過去に解決できた記録も用いる | 参照切れ、解決不能なシンボル、リンク切れ |
+| Structural Drift | 承認済みの状態と現在の状態 | 関連コードのシグネチャ・実装の変更、関連セクションの変更 |
 
-前者は Repowise 型の参照整合性検査、後者は drift 型の変更追跡を参考にした設計である。双方を独立した検査として扱い、同じインデックスと関連付けを再利用する。
+双方を独立した検査として扱い、同じインデックスと関連付けを再利用する。
 
-変更があったことと、仕様が誤っていることは同義ではない。Stumble は確認すべき箇所を検出するが、自然言語仕様の真偽を判定するものではない。
+### 3.2 判定の原則
+
+- **変更は誤りと同義ではない。** Stumble は確認すべき箇所を検出するが、自然言語仕様の真偽を判定するものではない。
+- **存在しないことだけでは参照切れと断定しない。** インラインコードの語がどのシンボルにも一致しないとき、削除されたシンボルなのか、最初からリポジトリのシンボルではなかったのか（一般的な語、設定キー、外部ライブラリの関数、説明用の架空の名前）は、現在の状態だけでは区別できない。参照の種類ごとの判定基準は §7 で定める。
+- **診断のない結果は、文書が正しいことの保証ではない。** 解決できた参照が解決でき、承認済みの状態から変化がないことを示すだけである。
+
+### 3.3 先行事例との位置付け
+
+Stumble は完全に独立した OSS として実装する。drift などの既存プロジェクトから参考にするのは設計思想に限り、フォーク、コードの移植・流用、統合は行わない。
+
+参考にした先行事例は次の二つである。以下は 2026-12 時点の各プロジェクトの README と設計文書に基づく。実際の検出性能は検証していない。
+
+- **drift**: Markdown 文書をコードのファイルまたはシンボルに結び付け、結び付けた対象の変更を検出する CLI。関係と署名を `drift.lock` に保存する。署名は tree-sitter による正規化済み構文木のハッシュである。相対リンクの存在確認、逆引き、変更範囲を絞った検査、JSON 出力、再スタンプ時の確認ゲートを備える。永続インデックスを持たず、言語の追加は文法とクエリの追加で行う。
+- **repowise**: コーディングエージェント向けのコードベース索引。その一機能として、文書内のパス、リンク、見出しアンカー、コマンド、シンボル名を検査する。シンボル名は存在しないだけでは指摘せず、文書の該当行が書かれた時点で定義されていたことを Git 履歴で確認できた場合に限る。
+
+Stumble の Structural Drift は drift と同じ問題を扱うが、次の点で設計が異なる。
+
+| 観点 | drift | Stumble |
+|---|---|---|
+| ドキュメント側の単位 | 文書ファイル | 見出しセクション |
+| コード側の識別 | `path#Symbol` | ファイルパスに依存しないシンボル ID |
+| 監視する指紋 | 対象ごとに一種類 | signature / body をリンクごとに選択 |
+| ドキュメント側の変更 | 文書からは確認できていない | セクションの変更も検出し、暗黙に承認しない |
+| 参照の扱い | 明示した結び付けと相対リンク | 文書内の参照を発見・解決し、記録する |
+| 状態の区別 | 新鮮・陳腐化・リンク切れ | 未記録、未承認、解析不完全を正常と区別する |
+| 言語解析 | tree-sitter による構文解析 | アナライザー境界。型解析や、別方式の解析も対象にできる |
+
+この設計の代償として、Stumble はリポジトリ全体のシンボル索引、参照解決、アナライザー境界を持つ。drift は永続インデックスを意図的に持たない設計であり、Stumble はそれより多くの仕組みを抱えることになる。この複雑さに見合う価値があるかは、Phase 1 の受け入れ基準（§16）と試験運用で確かめ、見合わない仕組みは Stumble の設計の中で簡素化する。
 
 ## 4. 全体アーキテクチャ
 
 ```mermaid
 flowchart TD
     DOC[Markdown documents] --> MD[Markdown parser]
-    CODE[Source code] --> PM[Analyzer plugin manager]
-    PM --> GO[Go analyzer]
-    PM --> OTHER[Other language analyzers]
+    CODE[Source code] --> AR[Analyzer registry]
+    AR --> GO[Built-in Go analyzer]
+    AR --> EXT["External analyzers (Phase 2)"]
     GO --> IDX[Repository index]
-    OTHER --> IDX
+    EXT --> IDX
     MD --> IDX
-    GIT[Git / worktree] --> IDX
-    IDX --> LINK[Reference resolver / link discovery]
-    EXPLICIT[Explicit and accepted links] --> LINK
-    LINK --> GRAPH[Documentation traceability graph]
+    IDX --> RES[Reference resolver / link discovery]
+    LINKS["links.toml (explicit links)"] --> RES
+    RES --> GRAPH[Documentation traceability graph]
     GRAPH --> RI[Reference integrity checker]
     GRAPH --> SD[Structural drift checker]
-    BASE[Reviewed baseline] --> SD
+    LOCK["baseline.lock (recorded references, accepted states)"] --> RI
+    LOCK --> SD
     RI --> DIAG[Diagnostics]
     SD --> DIAG
-    DIAG --> CLI[CLI / JSON / CI]
-    GRAPH --> CTX[Context / impact queries]
+    DIAG --> OUT[CLI / JSON / CI]
+    GRAPH --> CTX[Context queries]
 ```
 
 各構成要素の責務は次のとおり。
 
 | Component | Responsibility |
 |---|---|
-| Repository Scanner | 対象ファイル、言語、除外設定、Git 状態の取得 |
+| Repository Scanner | 対象ファイル、言語、除外設定の取得。Git の状態は任意の付加情報 |
 | Markdown Parser | 見出し、セクション、リンク、コードスパンなどの抽出 |
-| Plugin Manager | 言語の判定、アナライザーの起動・能力確認、結果の検証 |
-| Language Analyzer | 言語固有のシンボル、構造、参照、フィンガープリントの抽出 |
-| Repository Index | 解析結果の正規化、検索、キャッシュ |
+| Analyzer Registry | 言語の判定、アナライザーの選択・能力確認、結果の検証 |
+| Language Analyzer | 言語固有のシンボル、構造、フィンガープリントの抽出 |
+| Repository Index | 解析結果の正規化と検索。Phase 1 は実行のたびにメモリ上へ再構築する |
 | Reference Resolver | ドキュメントからコードへの参照解決 |
 | Traceability Graph | セクション、シンボル、関係と根拠の管理 |
-| Baseline Manager | 承認済みのリンクおよび状態の記録・比較 |
+| Baseline Manager | 記録済みの参照と承認済みの状態の読み書き・比較 |
 | Checkers | 参照整合性・変更検査 |
-| Diagnostics | 診断の正規化、出力、CI 用終了コード |
+| Diagnostics | 診断の正規化、抑制、出力、CI 用終了コード |
 
 コアは個々の言語の AST 構造やコンパイラ API に直接依存しない。
 
@@ -102,7 +138,7 @@ flowchart TD
 
 ### 5.1 Documentation sections
 
-Markdown をファイルだけでなく見出しベースのセクションに分割する。見出し階層、ファイルパス、ソース範囲、本文フィンガープリントを保持する。見出しのない文書も文書全体を一つの単位として扱えるようにする。
+Markdown をファイルだけでなく見出しベースのセクションに分割する。セクションは、見出しと、次の見出し（階層を問わない）の直前までの本文で構成する。子セクションの本文は親に含めない。子セクションの修正が、親セクションに張られたリンクまで再確認の対象にしないためである。見出しのない文書や、最初の見出しより前の本文は、それ自体を一つの単位として扱う。各セクションについて、見出し階層、ファイルパス、ソース範囲、本文フィンガープリントを保持する。
 
 ```markdown
 # Content Addressable Storage
@@ -116,7 +152,19 @@ SHA-256 is used for content addressing.
 
 この例では `Hash Algorithm` と `Deduplication` をそれぞれ独立した追跡対象とする。
 
-初期のセクション ID はパス・見出し階層・重複見出しの識別情報から生成する。見出しの改名や移動で同一性を判断できない場合には、新旧の対応候補を提示し、黙って承認状態を引き継がない。必要に応じて将来的に明示的な永続 ID を導入する。
+セクション ID は、リポジトリ相対パスと、ルートからの見出し階層のスラッグ列で構成する。
+
+```text
+docs/storage.md#content-addressable-storage/hash-algorithm
+```
+
+- **スラッグ規則**: 見出しから書式記号を除き、Unicode 正規化のうえ ASCII 英字を小文字化し、空白を `-` に置き換え、文字・数字・`-`・`_` 以外を除去する。日本語などの非 ASCII 文字は保持する。規則はバージョン管理する。
+- **短縮形**: CLI の入力では、ファイル内で一意に定まる範囲で階層を省略できる（`docs/storage.md#hash-algorithm`）。設定ファイルとベースラインには完全な ID を保存する。
+- **同名見出しの重複**: 同じ親の下に同名の見出しが複数ある場合、出現順の番号で区別しない。番号は見出しの挿入でずれ、別のセクションへ黙って承認状態が引き継がれるためである。一意に定まらないセクションは追跡対象にできない。`links.toml` のリンクがそのようなセクションを指している場合は、セクションが存在しない場合と同じく `BROKEN_REFERENCE` として報告する。
+
+セクションのフィンガープリントは正規化した本文から計算する。正規化では改行コード、行末の空白、段落内のソフト改行の差を吸収する。
+
+見出しの改名や移動でセクション ID が変わった場合、黙って承認状態を引き継がない。`links.toml` のリンク定義を明示的に更新する。新旧の対応候補の提示は Phase 2 で扱う。必要に応じて、将来的に明示的な永続 ID を導入する。
 
 ### 5.2 Code symbols
 
@@ -127,9 +175,13 @@ SHA-256 is used for content addressing.
 - Source location: リポジトリ相対パスとソース範囲。
 - Visibility / signature: アナライザーが取得可能な場合。
 - Fingerprints: 対応する種類とアルゴリズムのバージョン。
-- References / dependencies: 解決先、関係の種類、解決状態。
+- References / dependencies: 解決先、関係の種類、解決状態（アナライザーが対応する場合）。
 
-行番号や関数本体のハッシュをシンボル ID に使用しない。通常のコード変更で追跡対象が別物にならないようにする。改名・移動・オーバーロード等で ID の継続性を確定できない場合は再確認を要求する。
+行番号、ファイルパス、関数本体のハッシュをシンボル ID に使用しない。通常のコード変更やファイル移動で追跡対象が別物にならないようにする。改名などで ID の継続性を確定できない場合は再確認を要求する。
+
+ID の文法は、名前空間・型・メソッド・値を区別でき、オーバーロードを持つ言語では引数プロファイルなどの識別子を加えられるものにする。Go にはオーバーロードがないため、Go だけを基準に設計すると不足しやすい。文法の検討には SCIP のシンボル文法を参考にする（§17）。
+
+同じ ID に複数の定義がある場合（ビルド条件ごとの実装など）は、一つのシンボルの変種として扱う。フィンガープリントはすべての変種から計算し、実行環境で選ばれる一つに依存させない（§8）。
 
 ### 5.3 Traceability graph
 
@@ -139,7 +191,6 @@ SHA-256 is used for content addressing.
 flowchart LR
     D1[docs/storage.md#hash-algorithm] -->|describes| S1[ComputeHash]
     D2[docs/storage.md#deduplication] -->|references| S2[PutObject]
-    S2 -->|calls| S1
 ```
 
 | Node kind | Description |
@@ -153,41 +204,65 @@ flowchart LR
 |---|---|
 | contains | 文書とセクション、ファイルとシンボルの所属関係 |
 | references | 文書内のコード・ファイルへの参照 |
-| describes | 特定の実装を説明する承認済みの関係 |
-| calls / depends_on | アナライザーが解決したコード間の関係（任意能力） |
+| describes | 特定の実装を説明する、変更追跡の対象となる関係 |
+| calls / depends_on | アナライザーが解決したコード間の関係（任意能力、Phase 3） |
 
-リンクには出所、根拠となるテキスト範囲、解決状態、監視するフィンガープリントの種類、承認状態を持たせる。
+リンクには出所、根拠となるテキスト範囲、解決状態、監視するフィンガープリントの種類、記録・承認の状態を持たせる。
 
-`references` が存在するだけでは、当該セクションがシンボルの振る舞い全体を説明するとは限らない。参照の存在と変更追跡対象としての関連性を区別する。
+`references` が存在するだけでは、当該セクションがシンボルの振る舞い全体を説明するとは限らない。`references` は参照整合性の対象、`describes` は変更追跡の対象として区別する。
 
-## 6. 言語別アナライザーのプラグイン設計
+## 6. 言語別アナライザーの設計
 
 ### 6.1 Principles
 
 言語別アナライザーは Stumble の中核から独立させる。言語追加のためにコアの検査エンジンを変更する必要がない設計を目指す。
 
 - Tree-sitter ベースの汎用解析と、言語固有のコンパイラ・型解析をどちらも採用できる。
-- AST ノードや言語固有の内部表現を外部契約に露出させない。
+- AST ノードや言語固有の内部表現を境界の外に露出させない。
 - アナライザーごとの対応能力を宣言し、未対応の解析を正常扱いしない。
-- プラグイン API をバージョン管理する。
-- サードパーティー製アナライザーを異なる実装言語で開発可能にする。
+- 解析には二つのモードを設ける。
+  - **syntactic**（既定）: 構文解析のみ。ビルド、依存取得、ネットワークアクセスを行わない。
+  - **precise**（明示的に有効化）: 型・参照の解決を行う。言語によっては依存の解決が必要になる。
+- 境界の契約をバージョン管理する。
 
-### 6.2 Plugin runtime
+### 6.2 段階的な導入
 
-初期案では、外部実行ファイルを子プロセスとして起動する方式を採用する。通信には標準入出力上のバージョン付き JSON Lines プロトコルを用いる。以下は設計提案であり、詳細なプロトコル仕様は実装前に確定する。
+アナライザーの境界は二段階で導入する。
+
+- **Phase 1**: コアと同じプロセス内のインターフェースとして実装する。受け渡すデータは §6.6 の正規化モデルに限定し、後で外部プロセスへ移しても形が変わらないようにする。
+- **Phase 2**: 外部実行ファイルを子プロセスとして起動する方式を追加する。性質の異なる二つ目のアナライザーを実装し、契約が二つの実装で成り立つことを確認してからプロトコルを固定する。
+
+一つの実装だけからプロトコルを固定すると、その言語に合わせた形になる。Phase 1 では、契約の検証用に単純なテスト用アナライザーを併せて用意する（§16）。
+
+外部プロセス方式の通信には、標準入出力上のバージョン付き JSON Lines プロトコルを用いる。以下は設計提案であり、詳細な仕様は Phase 2 で確定する。
 
 ```mermaid
 flowchart LR
-    CORE[Stumble core] <-->|Versioned JSON Lines| P1[stumble-analyzer-go]
+    CORE[Stumble core] --- GO[Built-in Go analyzer]
     CORE <-->|Versioned JSON Lines| P2[stumble-analyzer-ada]
     CORE <-->|Versioned JSON Lines| P3[Third-party analyzer]
 ```
 
-共有ライブラリ方式と比較し、言語・ABI への依存を抑えやすく、プラグイン単位の障害処理やタイムアウト管理が可能である。反面、起動コストや IPC のオーバーヘッドが発生するため、ファイル単位で毎回起動せず、一回の解析セッションでバッチ処理する。
+共有ライブラリ方式と比較し、言語・ABI への依存を抑えやすく、アナライザー単位の障害処理やタイムアウト管理が可能である。反面、起動コストや IPC のオーバーヘッドが発生するため、ファイル単位で毎回起動せず、一回の解析セッションでバッチ処理する。
 
-サブプロセスはセキュリティ上のサンドボックスではない。プラグインは任意コードを実行できるため、信頼済みの実行ファイルのみを明示的な設定で有効化する。リポジトリ由来の設定から未知のプラグインを自動実行しない。CI ではバージョン・実行環境の固定と権限の最小化を行う。
+### 6.3 Trust model
 
-### 6.3 Capability negotiation
+サブプロセスはセキュリティ上のサンドボックスではない。外部アナライザーは任意コードを実行できる。
+
+- リポジトリ内の設定（`.stumble/config.toml`）は、アナライザーを**名前**で指定するだけとし、実行ファイルのパスやコマンドを持たない。
+- 名前から実行ファイルへの対応付けは、リポジトリの外（利用者の設定、または CI の設定）に置く。プルリクエストがリポジトリ内の設定を書き換えても、実行されるコマンドは変わらない。
+- 対応付けのない名前は実行せず、`ANALYSIS_INCOMPLETE` とする。
+- 組み込みアナライザーは対応付けを必要としない。
+- precise モード（§6.1）も同じ扱いとする。リポジトリ内の設定は precise を要求できるが、有効になるのは利用者または CI の設定で許可した場合に限る。許可がなければ syntactic で解析し、`ANALYSIS_INCOMPLETE` を報告する。
+- CI ではバージョン・実行環境の固定と権限の最小化を行う。
+
+```toml
+# ~/.config/stumble/analyzers.toml — リポジトリの外に置く（Phase 2、提案）
+[analyzers.ada]
+command = "/usr/local/bin/stumble-analyzer-ada"
+```
+
+### 6.4 Capability negotiation
 
 ```json
 {
@@ -196,20 +271,23 @@ flowchart LR
   "analyzer_version": "0.1.0",
   "languages": ["go"],
   "extensions": [".go"],
+  "mode": "syntactic",
   "capabilities": {
     "symbol_index": true,
     "signature_fingerprint": true,
     "body_fingerprint": true,
-    "dependency_graph": true,
-    "type_resolution": true
+    "dependency_graph": false,
+    "type_resolution": false
   },
   "fingerprint_schema_version": 1
 }
 ```
 
-コアはプラグインとの互換性を確認し、解析能力に応じて検査を有効化する。未対応・部分解析・解析失敗は、参照切れとは区別した診断として報告する。
+コアはアナライザーとの互換性を確認し、解析能力に応じて検査を有効化する。未対応・部分解析・解析失敗は、参照切れとは区別した診断として報告する。
 
-### 6.4 Protocol operations
+### 6.5 Protocol operations
+
+外部プロセス方式（Phase 2）の操作は次のとおり。
 
 | Operation | Purpose |
 |---|---|
@@ -219,11 +297,11 @@ flowchart LR
 
 リクエスト ID、応答、構造化エラー、部分解析の状態を定義する。標準出力はプロトコル専用、標準エラー出力はログ専用とする。タイムアウト、応答サイズ、並列数をコア側で制御する。
 
-解析要求にはリポジトリルート、対象パス、解析オプションを含める。言語によってパッケージ全体のコンテキストが必要になるため、単一ファイル解析を必須にしない。原則として解析対象のコードをビルド・実行せず、依存取得や外部ネットワークアクセスを暗黙に行わない設計とする。
+解析要求にはリポジトリルート、対象パス、解析モード、解析オプションを含める。言語によってパッケージ全体のコンテキストが必要になるため、単一ファイル解析を必須にしない。
 
-### 6.5 Normalized analyzer output
+### 6.6 Normalized analyzer output
 
-以下はアナライザー応答の概念例である（実際のワイヤー形式は未確定）。
+以下はアナライザー出力の概念例である（実際の形式は未確定）。プロセス内・外部プロセスのどちらでも同じモデルを用いる。
 
 ```json
 {
@@ -233,8 +311,9 @@ flowchart LR
       "id": "go:example.org/stumble/internal/storage:ComputeHash",
       "name": "ComputeHash",
       "kind": "function",
-      "path": "internal/storage/hash.go",
-      "range": {"start_line": 12, "end_line": 14},
+      "definitions": [
+        {"path": "internal/storage/hash.go", "range": {"start_line": 12, "end_line": 14}}
+      ],
       "fingerprints": {
         "signature": "sha256:<signature-digest>",
         "body": "sha256:<body-digest>"
@@ -246,41 +325,98 @@ flowchart LR
 }
 ```
 
-コアが期待する出力形式、決定論的な結果、パス・範囲・ID の正当性、フィンガープリントの互換性を検証するプラグイン適合テストを提供する。
+コアが期待する出力形式、決定論的な結果、パス・範囲・ID の正当性、フィンガープリントの互換性を検証する適合テストを提供する。
 
-### 6.6 Initial language support
+### 6.7 Go analyzer
 
-最初のリファレンス実装は Go を候補とする。Go 標準の `go/parser`、`go/ast`、`go/types` や、必要に応じてパッケージ解析を用いる。
+最初のリファレンス実装は Go とし、コアに組み込む。
 
-将来の候補は Ada/SPARK、Rust、TypeScript/JavaScript、Python など。Tree-sitter を利用するアナライザーも追加できるが、構文解析だけでは完全な型・シンボル解決ができない場合がある。各プラグインが対応範囲を明示する。
+**syntactic モード（既定、Phase 1）** は標準ライブラリの `go/parser` と `go/ast` だけを用い、`go` コマンドを起動しない。
 
-Ada/SPARK は WhiteRoom のような複数言語のリポジトリを想定した将来的な候補であり、MVP の必須要件とはしない。
+- インポートパスは `go.mod` のモジュールパスとディレクトリから求める。
+- ビルド制約に関係なく、すべての `.go` ファイルを読む。`hash_linux.go` と `hash_windows.go` が同じ関数を定義する場合、§5.2 の変種として扱う。
+- シグネチャは記述どおりの構文から計算し、型エイリアスやインポートの解決を行わない。
+- パッケージをまたぐ参照や呼び出し関係は解決しない（`dependency_graph`、`type_resolution` は `false`）。
+
+シンボル ID と signature / body のフィンガープリントは、このモードで得られる。
+
+**precise モード（明示的に有効化、Phase 2）** は `go/packages` による型解析を用いる。`go/packages` は既定で `go` コマンドに処理を委ねる。`go` コマンドは既定の設定で、必要なモジュールやツールチェーンを自動的にダウンロードする。また `GOPACKAGESDRIVER` 環境変数で指定された外部ドライバーを使用する。このため precise モードでは次を守る。
+
+- `GOTOOLCHAIN=local` と `GOPROXY=off` を設定する。
+- 外部ドライバーを使用させない。無効化の方法は実装時に確認する。
+- 依存が手元に揃っていない場合は取得せず、`ANALYSIS_INCOMPLETE` とする。
+- 解析対象のビルド構成（OS、アーキテクチャ、ビルドタグ）を設定で固定し、実行環境の既定値に依存させない。
+
+### 6.8 Language roadmap
+
+二つ目以降の候補は Ada/SPARK、Rust、TypeScript/JavaScript、Python など。Tree-sitter を利用するアナライザーも追加できるが、構文解析だけでは完全な型・シンボル解決ができない場合がある。各アナライザーが対応範囲を明示する。
+
+Ada/SPARK は WhiteRoom のような複数言語のリポジトリを想定した候補であり、MVP の必須要件とはしない。サブプログラムのオーバーロードを持つため、シンボル ID の設計を検証する二つ目の実装として適している。
 
 ## 7. 参照解決とリンク発見
 
-Markdown AST から候補を抽出し、Repository Index と照合する。
+Markdown AST から参照を抽出し、Repository Index と照合する。参照は、判定の基準によって二種類に分ける。
+
+| 種類 | 対象 | 判定の基準 |
+|---|---|---|
+| 明示参照 | Markdown の相対リンク（ファイル・アンカー）、`links.toml` のリンク | 現在の状態だけで判定する。解決先がなければ参照切れである |
+| 推定参照 | インラインコード。パス形式（`internal/storage/hash.go`）とシンボル名形式（`storage.ComputeHash`、`ComputeHash()`） | 一度解決できた事実を記録し、記録済みの解決先が消えたときに参照切れとする。パス形式には下記の追加規則がある |
+
+インラインコードは、次のどちらかに当たる場合だけ参照として抽出する。
+
+- **パス形式**: 空白を含まず、ディレクトリ区切りを含み、先頭のセグメントがリポジトリルートまたは文書のディレクトリに実在するもの。`application/json`、`owner/repo`、`GET /api/users` はこれに当たらない。
+- **シンボル名形式**: 識別子として解釈できるもの（修飾名、呼び出し形式）。
+
+パス形式の参照は、未記録でも現在の状態だけで判定する。先頭のディレクトリが実在する以上、その下に対象がなければ参照切れと判断できるためである。先頭のディレクトリごと削除された場合は、記録があれば検出できる。
+
+本書で「信頼できる参照」とは、明示参照、記録済みの推定参照、およびパス形式の推定参照を指す。
+
+抽出の方針は次のとおり。
 
 | Reference | Strategy |
 |---|---|
 | Markdown の相対リンク | ファイル・アンカー解決 |
-| `internal/storage/hash.go` | パスの完全一致 |
+| `internal/storage/hash.go` | パスの完全一致。リポジトリルートまたは文書の位置からの相対パスとして解決する |
 | `storage.ComputeHash` | 名前空間・シンボル検索 |
 | `ComputeHash()` | 関数候補の解決 |
-| コードブロック | 対応言語の解析（将来拡張） |
-| 自然言語による機能説明 | 明示的なリンク、または関連候補の提示 |
+| コードブロック | 対応言語の解析（Phase 3） |
+| 自然言語による機能説明 | `links.toml` による明示的なリンク |
+
+区切りを含まないファイル名だけの記述（`hash.go`）はパス形式に当たらない。ファイル名の一意な一致で解決を試み、記録に基づいて判定する。リポジトリの外を指すパス、URL、除外設定に一致するパスは検査せず、件数を報告する。日本語の文書では語の区切りに空白を期待できないため、地の文から識別子を推定せず、コードスパンとリンクだけを抽出対象とする。
+
+### 7.1 解決状態と診断
 
 解決結果には次の状態を持たせる。
 
 - `resolved`: 一意かつ根拠のある参照解決。
 - `ambiguous`: 複数候補が存在する。
-- `unresolved`: 参照と判断できるが解決先を特定できない。
+- `unresolved`: 解決先を特定できない。
 - `unsupported`: 対象言語・参照種別の解析能力が不足する。
 
-一般的なインラインコードやコード例がリポジトリ内のシンボルを指しているとは限らない。明示的な参照か、十分な文脈があるものを優先する。推定参照の不一致を無条件に CI エラーにしない。
+| 状態 | 明示参照 | 推定参照 |
+|---|---|---|
+| `resolved` | 正常 | 記録済みなら正常。未記録なら `UNRECORDED_REFERENCE` |
+| `ambiguous` | 発生しない | `AMBIGUOUS_REFERENCE` |
+| `unresolved` | `BROKEN_REFERENCE` | 記録済みの解決先が消えた場合と、パス形式の場合は `BROKEN_REFERENCE`。それ以外で一度も解決できていなければ `UNRESOLVED_REFERENCE` |
+| `unsupported` | `ANALYSIS_INCOMPLETE` | `ANALYSIS_INCOMPLETE` |
 
-リンクの出所は `explicit`、`discovered`、`accepted` などで区別する。明示的なリンクや一意に解決できる参照は自動的にインデックスへ反映し、変更追跡対象として承認する操作とは分ける。曖昧な候補は利用者に提示する。
+### 7.2 参照の記録
 
-Markdown に独自記法を必須にせず、外部のリンク定義ファイルでも関係を指定できるようにする。
+推定参照が一意に解決できたとき、その事実（文書、参照テキスト、解決先のシンボル ID またはパス）を `stumble record` で `baseline.lock` に記録する。`check` は記録を書き換えない。
+
+- 記録は「この記述はこのシンボルを指していた」という事実の保存であり、内容をレビューしたという主張ではない。変更追跡の承認（§9）とは別の操作である。
+- 記録済みの参照は、テキストの再解決ではなく、記録した解決先 ID の存在で判定する。後から同名のシンボルが増えても曖昧にならない。
+- `record` が記録を取り除くのは、文書から参照テキストがなくなった場合だけである。解決先が消えた記録を取り除いたり、別の解決先へ付け替えたりしない。そうしなければ、`record` の実行で `BROKEN_REFERENCE` を消せてしまう。
+- 記録した解決先が消え、同じテキストが別のシンボルへ一意に解決できる場合（パッケージの移動など）も `BROKEN_REFERENCE` とし、新しい候補を提示する。付け替えは `record --update` で対象を指定して行う。
+- 記録は Git がなくても機能する。
+
+この方式には限界がある。導入時点ですでに解決できない推定参照は、過去に何を指していたかを確認できないため、`BROKEN_REFERENCE` にはならず `UNRESOLVED_REFERENCE` に留まる。Git 履歴を用いた補完（文書の該当行が書かれた時点での定義の確認）は Phase 3 で検討する。
+
+### 7.3 リンクの出所
+
+リンクの出所は `explicit`（`links.toml` に記述）、`discovered`（文書から抽出）で区別する。発見した参照をインデックスへ反映すること、記録すること、変更追跡の対象として承認することは、それぞれ別の操作とする。曖昧な候補は利用者に提示する。
+
+Markdown に独自記法を必須にせず、外部のリンク定義ファイル（`links.toml`）で関係を指定できるようにする。
 
 ## 8. フィンガープリントと変更追跡
 
@@ -290,7 +426,7 @@ Markdown に独自記法を必須にせず、外部のリンク定義ファイ�
 |---|---|
 | signature | 引数、戻り値、型、言語固有の宣言構造 |
 | body | 関数本体・実装構造 |
-| dependencies | 解決できた直接依存関係（任意） |
+| dependencies | 解決できた直接依存関係（任意、Phase 3） |
 | section | Markdown セクションの正規化本文 |
 | file | シンボル解析できない場合の明示的なフォールバック |
 
@@ -298,19 +434,40 @@ Markdown に独自記法を必須にせず、外部のリンク定義ファイ�
 
 例えば `sha256.Sum256(data)` が別のハッシュ処理に変わった場合、シグネチャが不変でも本体フィンガープリントの変更を検知できる。ただし、変更が仕様に影響するかはレビューで判断する。
 
-リンクごとに監視対象を選択可能にする。API の説明では `signature`、アルゴリズムの説明では `body` を監視するといった粒度の制御を提供する。
+### 8.1 監視対象の選択
 
-アナライザーやフィンガープリントスキーマの変更時に、異なる方式のハッシュを直接比較しない。互換性がないベースラインは再確認・再生成を要求する。
+リンクごとに監視対象を選択可能にする。既定は `signature` とし、`body` は明示的に指定する。本体のフィンガープリントは内部のリファクタリングでも変化するため、既定で監視すると再確認の要求が多くなり、承認が形骸化する。アルゴリズムそのものを説明するセクションなど、実装の変更が説明に直結する箇所に限って `body` を指定する。
+
+既定値の妥当性は、実リポジトリの履歴で変化の頻度を測定して確認する（§15 Phase 0）。
+
+### 8.2 環境に依存しない決定性
+
+ベースラインは開発者の環境で書かれ、CI で比較される。同じソースからは、次の違いによらず同じフィンガープリントとシンボル集合を得ることを要件とする。
+
+- OS、アーキテクチャ、ビルドタグの既定値。
+- 言語ツールチェーンとアナライザーのパッチバージョン。
+- 改行コード、パス区切り、ファイルの列挙順。
+
+フィンガープリントは整形ツールの出力ではなく構文構造から計算し、ツールのバージョンによる整形の違いを持ち込まない。
+
+### 8.3 スキーマの移行
+
+アナライザーやフィンガープリントスキーマの変更時に、異なる方式のハッシュを直接比較しない。ただし、スキーマ更新のたびに全リンクの再承認を求めると、一斉承認が常態化する。そのため機械的な移行を用意する（`stumble migrate`、Phase 2）。
+
+- 現在のソースを旧スキーマで計算し、承認済みのダイジェストと一致するリンクは、現在の状態がレビュー済みの状態である。新スキーマのダイジェストへ機械的に書き換える。
+- 一致しないリンクは、旧スキーマの下でもすでに STALE である。書き換えず、通常の再確認を要求する。
+
+この移行のため、一世代前のスキーマの正規化規則を実行できる状態で保持する。
 
 ## 9. ベースラインと承認モデル
 
-Stumble は最後に確認されたドキュメントと実装の状態をリンク単位で保存する。
+Stumble は、最後に確認されたドキュメントと実装の状態をリンク単位で保存する。
 
 ```text
 Reviewed state                     Current state
 ---------------                    -------------
 section digest D1                  section digest D1
-symbol body digest C1              symbol body digest C2
+symbol signature digest C1         symbol signature digest C2
                                    -> STALE: code changed
 ```
 
@@ -323,51 +480,111 @@ symbol body digest C1              symbol body digest C2
 
 両方が同じコミットで変更されていても、整合性が確認されたとはみなさない。レビュー後、明示的な `accept` 操作によって更新する。
 
-ベースラインにはリンク ID、セクション ID、ターゲット ID、監視するフィンガープリント、承認時の各ダイジェスト、解析スキーマのバージョン、任意の Git コミット情報を記録する。Git コミットは追跡情報であり、未コミット変更がある場合の完全なスナップショットとは限らない。
+### 9.1 リンクの状態
 
-`check` は承認済みベースラインを変更しない。`accept` は対象を明示し、参照切れや不完全な解析を正常な状態として承認しない。CI ではベースライン変更もコードレビューの対象にする。ロックファイル単体で不正な承認や改ざんを防げるわけではない。
+| 状態 | 意味 | 対象となる検査 |
+|---|---|---|
+| 未記録 | 文書から発見され、解決できているが、保存されていない | なし（`UNRECORDED_REFERENCE` として提示） |
+| 記録済み | 解決先が `baseline.lock` に保存されている | 参照整合性 |
+| 未承認 | `links.toml` に変更追跡の対象として定義されたが、承認時の状態がない | 参照整合性（`UNREVIEWED_LINK` として提示） |
+| 承認済み | 承認時のダイジェストが保存されている | 参照整合性と変更追跡 |
 
-初回導入時は未承認のリンクを `UNREVIEWED` として区別する。インデックス作成だけで全仕様を確認済みとみなさない。
+初回導入時、インデックスの作成や参照の記録だけで全仕様を確認済みとはみなさない。
+
+### 9.2 保存する内容
+
+ファイル全体でフィンガープリントスキーマのバージョンを記録し、承認済みのリンクごとに、リンク ID、セクションのダイジェスト、監視する各フィンガープリントのダイジェスト、および状態ダイジェストを記録する。セクション ID、ターゲット ID、監視対象はリンク ID を介して `links.toml` から得る。
+
+- 個別のダイジェストは、どちら側が変化したかを区別するために用いる。
+- 状態ダイジェストは、リンクの定義（セクション ID、ターゲット ID、監視対象）と個別のダイジェストから計算する。承認後に `links.toml` のリンク定義を書き換えた場合、保存済みの状態は別の定義に対するものになるため、未承認（`UNREVIEWED_LINK`）として扱う。
+- 状態ダイジェストは、マージ時の取りこぼしも防ぐ。二つのブランチが同じリンクのセクション側とコード側を別々に承認した場合、個別の行だけでは Git が自動的にマージし、誰も確認していない組み合わせが成立しうる。どちらの承認も状態ダイジェストの行を書き換えるため、必ず衝突する。
+- 衝突したリンクは、マージ後の状態で再確認して承認し直す。
+
+ファイル形式は TOML の配列テーブルとし、リンク ID の順に並べ、キーの順序を固定する。無関係なリンクの更新が衝突しにくくなる。
+
+Git コミットは任意の追跡情報であり、未コミット変更がある場合の完全なスナップショットとは限らない。判定には用いない。
+
+### 9.3 承認の規則
+
+- `check` は `baseline.lock` を変更しない。
+- `accept` は対象のリンクまたはセクションを明示する。すべてのリンクを無条件に承認する操作は提供しない。
+- 参照切れや不完全な解析を、正常な状態として承認しない。
+- コード側だけが変化し、セクションが承認時から変わっていないリンクを承認する場合は、文書が引き続き正確であることを確認した旨のフラグ（`--doc-still-accurate`）を要求する。フラグがなければ、セクションの本文と現在のコードを提示して拒否する。
+- セクション側だけが変化したリンクは、セクション単位でまとめて報告し、まとめて承認できる。
+- CI ではベースラインの変更もコードレビューの対象にする。ロックファイル単体で不正な承認や改ざんを防げるわけではない。
 
 ## 10. 診断モデル
 
-| Diagnostic | Meaning | Default severity |
-|---|---|---|
-| `BROKEN_REFERENCE` | 信頼できる参照の解決先が消失 | Error |
-| `STALE_CODE` | 承認時から監視対象コードが変化 | Warning |
-| `STALE_DOCUMENT` | 承認時から関連セクションが変化 | Warning |
-| `STALE_BOTH` | 両者が変化し、再確認が必要 | Warning |
-| `AMBIGUOUS_REFERENCE` | 参照先を一意に解決できない | Notice |
-| `UNREVIEWED_LINK` | 変更追跡のベースラインが未承認 | Notice |
-| `ORPHANED_SECTION` | 以前の追跡対象がすべて失われた | Warning |
-| `ANALYSIS_INCOMPLETE` | 未対応能力、解析失敗、互換性の問題 | Notice / Error by policy |
+| Diagnostic | Meaning | Default severity | Phase |
+|---|---|---|---|
+| `BROKEN_REFERENCE` | 信頼できる参照の解決先がない。明示リンクのセクションが存在しない、または一意に定まらない場合を含む | Error | 1 |
+| `UNRESOLVED_REFERENCE` | シンボル名形式の推定参照が一度も解決できていない | Notice | 1 |
+| `AMBIGUOUS_REFERENCE` | 推定参照の解決先を一意に定められない | Notice | 1 |
+| `UNRECORDED_REFERENCE` | 解決できた推定参照が記録されていない | Notice | 1 |
+| `STALE_CODE` | 承認時から監視対象コードが変化 | Warning | 1 |
+| `STALE_DOCUMENT` | 承認時から関連セクションが変化 | Warning | 1 |
+| `STALE_BOTH` | 両者が変化し、再確認が必要 | Warning | 1 |
+| `UNREVIEWED_LINK` | 変更追跡の対象だが、現在のリンク定義に対する承認時の状態がない | Notice | 1 |
+| `ANALYSIS_INCOMPLETE` | 未対応能力、解析失敗、互換性の問題 | Warning | 1 |
+| `ORPHANED_SECTION` | 以前の追跡対象がすべて失われた | Warning | 2 |
 
-診断には rule ID、severity、文書の位置、関連するコードの位置、変更されたフィンガープリント、検出根拠を含める。同じ原因から派生した診断は必要に応じて集約する。
+`required = true` と設定したアナライザーが失敗した場合は、重大度の設定にかかわらず検査を完了できない状態（終了コード `2`）とする。
+
+診断には rule ID、severity、文書の位置、関連するコードの位置、変更されたフィンガープリント、検出根拠を含める。同じ原因から派生した診断は集約する。
 
 リンクのない文書を直ちに孤立・不要と判定しない。導入手順、運用ガイド、設計判断の履歴など、コードとの直接的な関係を必要としない文書も存在する。`ORPHANED_SECTION` は以前の関係を失った場合のレビュー候補であり、自動削除の根拠ではない。
+
+### 10.1 抑制
+
+意図的に存在しないものを指す記述がある。チュートリアル内の架空のパスや、ビルド時に生成されるファイルなどである。これらを個別に抑制できるようにする。
+
+```markdown
+<!-- stumble-ignore -->
+Create `src/plugins/my_plugin.py` with the following contents.
+```
+
+- `<!-- stumble-ignore -->` は直後のブロックの参照を抑制する。`<!-- stumble-ignore-file -->` は文書全体を抑制する。
+- 文書にマーカーを入れたくない場合は、`config.toml` の `[[ignore]]` で文書と参照テキストを指定する。
+- 抑制した参照は黙って捨てず、件数を報告する。
+
+### 10.2 文書の種類ごとの方針
+
+変更履歴や設計判断の記録（ADR）は、削除済みのシンボルやファイルを正当に名指しする。文書のパスごとに検査を切り替えられるようにする（§11 の `[[overrides]]`）。
+
+### 10.3 既知の指摘の棚上げ（Phase 2）
+
+導入時点で多数の指摘があるリポジトリでは、既存の指摘を `.stumble/known-findings.toml` に記録し、新規の指摘だけを失敗条件にできるようにする。
+
+- 記録は行番号をキーにしない。文書の上部を編集しても、既知の指摘が新規の指摘に戻らない。
+- 一覧の増加を CI で失敗にできる。
+- これは「既知の未解決の指摘」の一覧であり、「レビュー済みの状態」を表す `baseline.lock` とは別物である。
+
+Phase 1 では、重大度の設定を下げることで段階的な導入に対応する。
 
 ## 11. 永続化とリポジトリ構成
 
 ```text
 repository/
 ├── docs/
-├── src/                     # or internal/, packages/, etc.
+├── src/                        # or internal/, packages/, etc.
 ├── .stumble/
-│   ├── config.toml          # project settings
-│   ├── links.toml           # explicit / accepted relationships
-│   ├── baseline.lock       # reviewed fingerprints
-│   └── cache.db            # rebuildable index (gitignored)
+│   ├── config.toml             # project settings
+│   ├── links.toml              # explicit links and watch policy
+│   ├── baseline.lock           # recorded references and accepted states
+│   ├── known-findings.toml     # known findings (Phase 2)
+│   └── cache.db                # rebuildable index (Phase 2, gitignored)
 └── .gitignore
 ```
 
 | File | Git tracked | Purpose |
 |---|---|---|
-| `config.toml` | Yes | スキャン対象、除外、プラグイン、検査ポリシー |
-| `links.toml` | Yes | 明示・承認済みの関係と監視方針 |
-| `baseline.lock` | Yes | レビュー済み状態の記録 |
-| `cache.db` | No | 再構築可能な解析結果 |
+| `config.toml` | Yes | スキャン対象、除外、使用するアナライザー、検査ポリシー |
+| `links.toml` | Yes | 変更追跡の対象とする関係と監視方針 |
+| `baseline.lock` | Yes | 記録済みの参照と、レビュー済みの状態 |
+| `known-findings.toml` | Yes | 導入時点の既知の指摘（Phase 2） |
+| `cache.db` | No | 再構築可能な解析結果（Phase 2） |
 
-永続化には SQLite を候補とする。初期段階で専用グラフ DB を必要としない。グラフはノード・エッジのテーブルとして管理できる。
+Phase 1 は永続インデックスを持たず、実行のたびにメモリ上へ再構築する。性能上必要になった時点で、永続キャッシュ（SQLite を候補とする）を導入する。専用のグラフ DB は必要としない。グラフはノード・エッジのテーブルとして管理できる。
 
 キャッシュはファイル内容、解析設定、アナライザーおよびスキーマのバージョンを考慮して無効化する。言語固有のパッケージ依存がある場合は依存先の変更も考慮する。キャッシュを消しても検査の意味が変わらないようにする。
 
@@ -376,35 +593,73 @@ repository/
 以下は提案中の設定形式であり、実装済みの仕様ではない。
 
 ```toml
+# .stumble/config.toml
 version = 1
 
 [scan]
-documents = ["docs/**/*.md", "README.md"]
+documents = ["docs/**/*.md", "README.md", "CLAUDE.md", "AGENTS.md"]
 exclude = ["**/vendor/**", "**/node_modules/**", "**/generated/**"]
 
 [analyzers.go]
-command = "stumble-analyzer-go"
+mode = "syntactic"
 required = true
 
 [checks]
 broken_reference = "error"
+unresolved_reference = "notice"
+ambiguous_reference = "notice"
+unrecorded_reference = "notice"
 stale_code = "warning"
 stale_document = "warning"
 stale_both = "warning"
 unreviewed_link = "notice"
 analysis_incomplete = "warning"
+# orphaned_section = "warning"   # Phase 2
+
+# 変更履歴や ADR では、インラインコード由来の参照（パス・シンボル）を抽出しない。
+# Markdown リンクの検査は継続する。
+[[overrides]]
+documents = ["CHANGELOG.md", "docs/adr/**"]
+inline_references = "off"
+
+[[ignore]]
+document = "docs/tutorial.md"
+reference = "src/plugins/my_plugin.py"
 ```
+
+AI エージェント向けの指示ファイル（`CLAUDE.md`、`AGENTS.md` など）は、古い参照がエージェントの誤判断に直結するため、既定のスキャン対象に含める。
+
+`config.toml` はアナライザーの実行ファイルを指定しない（§6.3）。
 
 ```toml
 # .stumble/links.toml
 [[links]]
-section = "docs/storage.md#hash-algorithm"
+id = "storage-hash-algorithm"
+section = "docs/storage.md#content-addressable-storage/hash-algorithm"
 target = "go:example.org/stumble/internal/storage:ComputeHash"
 relation = "describes"
 watch = ["signature", "body"]
 ```
 
-プラグインのコマンド設定は利用者・CI の信頼ポリシーに従って解決する。
+リンク ID は利用者が付ける安定した名前とし、セクション ID やターゲット ID から導出しない。見出しの改名時は、リンク定義の `section` を更新し、改めて承認する（§9.2）。
+
+```toml
+# .stumble/baseline.lock — stumble が管理する
+version = 1
+fingerprint_schema = 1
+
+[[references]]
+document = "docs/storage.md"
+text = "PutObject()"
+target = "go:example.org/stumble/internal/storage:PutObject"
+
+[[accepted]]
+link = "storage-hash-algorithm"
+state = "sha256:<state-digest>"
+section_digest = "sha256:<section-digest>"
+signature_digest = "sha256:<signature-digest>"
+body_digest = "sha256:<body-digest>"
+```
 
 ## 12. CLI design
 
@@ -412,40 +667,52 @@ watch = ["signature", "body"]
 
 ```bash
 stumble init
-stumble plugins list
-stumble index
+stumble analyzers list
 stumble discover
+stumble record
+stumble record --update docs/storage.md
 stumble check
 stumble check --format json
-stumble check --base origin/main
 stumble status
 stumble context internal/storage/hash.go
-stumble accept 'docs/storage.md#hash-algorithm'
+stumble accept storage-hash-algorithm
+stumble accept --section 'docs/storage.md#hash-algorithm'
+stumble accept storage-hash-algorithm --doc-still-accurate
+
+# Phase 2
+stumble check --base origin/main
+stumble migrate
+stumble adopt
 ```
 
-| Command | Purpose |
-|---|---|
-| `init` | プロジェクト設定の初期化 |
-| `plugins list` | アナライザーと能力の一覧 |
-| `index` | インデックスの構築・更新 |
-| `discover` | 関係候補の検出・提示 |
-| `check` | 参照整合性と変更追跡の検査（必要に応じて index 更新） |
-| `status` | 未承認リンクや解析対象外の概要 |
-| `context` | コードに関連する文書・診断の取得 |
-| `accept` | 明示的なリンク・状態の承認 |
+| Command | Purpose | Phase |
+|---|---|---|
+| `init` | プロジェクト設定の初期化 | 1 |
+| `analyzers list` | アナライザーと能力の一覧 | 1 |
+| `discover` | 文書内の参照と解決状態、関係候補の提示（書き込まない） | 1 |
+| `record` | 解決できた推定参照の記録、参照テキストが消えた記録の除去。`--update` で解決先の付け替え | 1 |
+| `check` | 参照整合性と変更追跡の検査（書き込まない） | 1 |
+| `status` | 未記録・未承認のリンクや解析対象外の概要 | 1 |
+| `context` | コードに関連する文書・診断の取得 | 1 |
+| `accept` | リンクまたはセクションを指定した状態の承認 | 1 |
+| `check --base` | 指定 ref からの変更に関連する診断の抽出 | 2 |
+| `migrate` | フィンガープリントスキーマの機械的な移行 | 2 |
+| `adopt` | 既知の指摘の記録 | 2 |
 
 出力例：
 
 ```text
 ERROR   BROKEN_REFERENCE  docs/storage.md:42
-        Referenced symbol DeleteObject no longer exists.
+        Recorded reference `DeleteObject()` no longer resolves.
+        Recorded target: go:example.org/stumble/internal/storage:DeleteObject
 
-WARN    STALE_CODE        docs/storage.md#hash-algorithm
+WARN    STALE_CODE        storage-hash-algorithm
+        docs/storage.md#content-addressable-storage/hash-algorithm
         ComputeHash: body fingerprint changed since acceptance.
         Target: internal/storage/hash.go:12
 
-NOTICE  UNREVIEWED_LINK   docs/storage.md#deduplication
-        PutObject has no reviewed baseline.
+NOTICE  UNRECORDED_REFERENCE  docs/storage.md:57
+        `GetObject()` resolves to internal/storage/object.go:48 but is not recorded.
 ```
 
 CLI の終了コードは次のような区別を想定する。
@@ -460,14 +727,14 @@ CLI の終了コードは次のような区別を想定する。
 
 ### Git and CI
 
-通常の `check` は承認済みベースラインと現在の解析状態を比較する。Git がなくてもワークツリーの全体検査は可能にする。
+`check` は `baseline.lock` と現在の解析状態を比較する。Git がなくてもワークツリーの全体検査は可能にする。
 
-`--base` は将来的な差分検査用であり、ベースラインの代替ではない。指定 ref との merge-base からの変更を起点に、変更された文書・コードに関連する診断を抽出する。削除・改名したターゲットを見落とさないよう、過去の承認済みリンクも参照する。差分を取得できない場合は全体検査への明示的なフォールバックまたはエラーとする。
+`--base`（Phase 2）は差分検査用であり、ベースラインの代替ではない。指定 ref との merge-base からの変更を起点に、変更された文書・コードに関連する診断を抽出する。削除・改名したターゲットを見落とさないよう、過去の承認済みリンクも参照する。差分を取得できない場合は全体検査への明示的なフォールバックまたはエラーとする。
 
-CI での初期運用は、確定的な参照切れをエラーに、変更による再確認要求を警告にする。既存の大量の警告を把握してから段階的に厳格化する。
+CI ではアナライザーのバージョンを固定する。§8.2 の要件を満たすことで、開発者の環境で書いたベースラインを CI でそのまま比較できるようにする。
 
 ```yaml
-# Illustrative GitLab CI job; assumes Stumble and a pinned analyzer are installed.
+# Illustrative GitLab CI job; assumes a pinned Stumble binary is installed.
 documentation-drift:
   stage: test
   script:
@@ -480,55 +747,78 @@ documentation-drift:
 
 JSON は安定したスキーマを用意し、将来的に SARIF 出力を追加する。Stumble 自身は CI プラットフォームに依存しない。
 
+### 導入の手順
+
+1. `init` で設定を作成し、`check` で現状を把握する。初期は `broken_reference` 以外を失敗条件にしない。指摘が多い場合は重大度を下げる。
+2. 誤検知を抑制（§10.1）と文書の種類ごとの方針（§10.2）で整理する。
+3. `record` で推定参照を記録し、以後の参照切れを検出できるようにする。
+4. 重要なセクションから `links.toml` に `describes` を定義し、レビューのうえ `accept` する。
+5. 警告量を把握してから、段階的に厳格化する。
+
 ### AI coding agents
 
 エージェントは実装前に `context` で対象のコードに関連する文書を取得し、実装後に `check` を実行する。診断から、更新対象となるセクションや関連コードを特定できる。
 
-エージェントによる機械的なベースライン更新だけでレビューを省略する運用は避ける。Stumble の CLI は LLM の利用有無に関係なく、同じ診断を提供する。
+エージェントによる機械的な承認でレビューを省略する運用は避ける。`accept` が文書の更新または明示的な確認フラグを要求する（§9.3）のはこのためである。Stumble の CLI は LLM の利用有無に関係なく、同じ診断を提供する。
 
 ## 14. 実装技術の候補
 
 | Component | Initial candidate |
 |---|---|
-| Core CLI | Go（Rust 等も選択肢、未確定） |
-| Markdown parser | CommonMark 互換の AST パーサー |
-| Language plugins | 独立した実行ファイル、言語は自由 |
-| Plugin protocol | Versioned JSON Lines over stdin/stdout |
-| Go analyzer | Go AST / type analysis |
+| Core CLI | Go。Phase 1 で Go アナライザーをプロセス内に組み込むため |
+| Markdown parser | CommonMark / GFM 互換の AST パーサー |
+| Go analyzer | `go/parser`、`go/ast`（syntactic）。`go/packages`（precise、Phase 2） |
+| External analyzers | 独立した実行ファイル、言語は自由（Phase 2） |
+| Analyzer protocol | Versioned JSON Lines over stdin/stdout（Phase 2） |
 | Optional generic analyzers | Tree-sitter |
-| Index storage | SQLite |
+| Index storage | メモリ上の再構築型（Phase 1）。SQLite（Phase 2、必要な場合） |
 | Fingerprints | SHA-256 + versioned normalization |
-| Change scope | Git |
+| Change scope | Git（Phase 2、任意） |
 | Diagnostics | Human-readable text / JSON; SARIF later |
 
-MVP では汎用性を保ちつつ、プラグイン ABI、複雑なグラフ DB、常駐サービスなどの運用コストを避ける。採用言語や依存ライブラリは実装開始時に確定する。
+MVP では、外部プロセスのプロトコル、永続キャッシュ、複雑なグラフ DB、常駐サービスなどの運用コストを避ける。依存ライブラリは実装開始時に確定する。
 
 ## 15. MVP and roadmap
 
+### Phase 0 — 事前検証
+
+実装の前提を、小さな試作で確かめる。
+
+- Go の構文解析による signature / body フィンガープリントを試作する。
+- 実リポジトリの Git 履歴を再生し、シンボルごとに signature と body が変化する頻度を測定する。再確認の要求がどの程度の量になるかを見積もり、§8.1 の既定値を確定する。
+- 実リポジトリの文書から参照を抽出し、明示参照・推定参照の件数と、解決できる割合を測定する。
+
 ### Phase 1 — Deterministic core (MVP)
 
+実装の順序と完了条件は [`phase1.md`](phase1.md) に定める。
+
 - CLI とプロジェクト設定。
-- Markdown のセクション解析、相対リンク・明示的参照の抽出。
-- バージョン付きプラグイン契約、プラグインマネージャー、Go リファレンスアナライザー。
-- シンボル・パスのインデックス、明示的リンクと確度の高い自動参照解決。
+- Markdown のセクション解析、明示参照と推定参照の抽出。
+- プロセス内のアナライザー境界、組み込みの Go アナライザー（syntactic）、契約検証用のテスト用アナライザー。
+- シンボル・パスのインデックス（メモリ上の再構築型）、参照解決。
+- 推定参照の記録（`record`）。
 - シグネチャ・本体・セクションのフィンガープリント。
-- ベースラインの保存・比較、対象を指定した承認。
-- 参照切れ、STALE、未承認、解析不完全の診断。
+- ベースラインの保存・比較、対象を指定した承認、承認時の確認フラグ。
+- §10 の Phase 1 の診断、抑制、文書の種類ごとの方針。
+- `context` による関連ドキュメントの逆引き。
 - 人間向け出力と JSON、CI 用終了コード。
-- リポジトリ全体の検査。SQLite キャッシュは性能上必要であれば導入し、初期には再構築型インデックスでもよい。
+- リポジトリ全体の検査。
 
 ### Phase 2 — Accuracy and adoption
 
-- 増分解析と永続キャッシュ、Git 差分ベースの検査。
-- `context` による関連ドキュメント取得。
-- 改名・移動の候補検出、孤立したセクションの診断。
-- 言語追加、プラグイン開発者向け SDK / 適合テストの充実。
+- 外部プロセス方式のアナライザーとプロトコルの固定、二つ目の言語、信頼設定（§6.3）。
+- Go の precise モード。
+- 増分解析と永続キャッシュ、Git 差分ベースの検査（`--base`）。
+- 改名・移動の候補検出、`ORPHANED_SECTION`。
+- 既知の指摘の棚上げ（`adopt`）、スキーマの移行（`migrate`）。
+- アナライザー開発者向け SDK / 適合テストの充実。
 - SARIF、CI での診断集約。
 
 ### Phase 3 — Advanced documentation drift
 
 - 直接・推移的な依存関係の変更による影響範囲の推定（深度やエッジ種別を制限）。
 - ドキュメント内コード例、CLI、設定値等の参照検査。
+- Git 履歴を用いた、導入前から切れている推定参照の検出。
 - 重複・矛盾・陳腐化の候補検出を任意の補助機能として検討。
 - 必要に応じて MCP などのエージェント連携を追加。
 
@@ -536,46 +826,75 @@ Phase 3 でも主目的は Documentation Drift Detection とし、汎用的な�
 
 ## 16. MVP acceptance criteria
 
-| Scenario | Expected result |
-|---|---|
-| 参照済み関数の削除 | 信頼できる参照について BROKEN_REFERENCE |
-| 関数名を維持したまま本体を変更 | body を監視していれば STALE_CODE |
-| body のみ変更し signature のみ監視 | 当該リンクの変更警告なし |
-| 無関係な関数・セクションの変更 | 当該リンクの変更警告なし |
-| 意味を持たない整形のみの変更 | 正規化が対応する範囲で変更警告なし |
-| 文書だけを変更 | STALE_DOCUMENT |
-| 文書と実装を同時に変更 | STALE_BOTH、暗黙の承認なし |
-| 同名シンボルが複数存在 | AMBIGUOUS_REFERENCE、誤った自動確定なし |
-| 未対応言語・プラグイン障害 | ANALYSIS_INCOMPLETE、参照切れや成功と混同しない |
-| 承認されていないリンク | UNREVIEWED_LINK |
-| 承認後に再検査 | 該当する stale 診断が解消（他の診断は独立） |
-| キャッシュなしで同じ入力を再解析 | 同じ診断結果 |
-| 新しい言語プラグインを追加 | コアの検査エンジンを変更せず共通モデルに統合可能 |
+| ID | Scenario | Expected result |
+|---|---|---|
+| AC-01 | Markdown リンクの対象ファイルを削除 | `BROKEN_REFERENCE` |
+| AC-02 | パスとして書かれたインラインコードの対象を削除 | `BROKEN_REFERENCE` |
+| AC-03 | 記録済みの推定参照が指す関数を削除 | `BROKEN_REFERENCE` |
+| AC-04 | 一度も解決できていないシンボル名形式のインラインコード | `UNRESOLVED_REFERENCE` に留まり、`BROKEN_REFERENCE` にならない |
+| AC-05 | 区切りを含むがパスではないインラインコード（`application/json` など） | 診断なし |
+| AC-06 | 解決先が消えた記録がある状態で `record` を実行 | 記録は残り、`BROKEN_REFERENCE` が継続 |
+| AC-07 | 解決できるが未記録の推定参照 | `UNRECORDED_REFERENCE`。`record` 後に解消 |
+| AC-08 | 抑制マーカーを付けた参照 | 診断なし。抑制件数に計上 |
+| AC-09 | 変更追跡の対象で、承認時の状態がないリンク | `UNREVIEWED_LINK` |
+| AC-10 | 関数名を維持したまま本体を変更 | body を監視していれば `STALE_CODE` |
+| AC-11 | body のみ変更し signature のみ監視 | 当該リンクの変更警告なし |
+| AC-12 | 無関係な関数・セクションの変更 | 当該リンクの変更警告なし |
+| AC-13 | 子セクションだけを変更 | 親セクションのリンクに変更警告なし |
+| AC-14 | 意味を持たない整形のみの変更 | 正規化が対応する範囲で変更警告なし |
+| AC-15 | 文書だけを変更 | `STALE_DOCUMENT` |
+| AC-16 | 文書と実装を同時に変更 | `STALE_BOTH`、暗黙の承認なし |
+| AC-17 | コードだけが変化したリンクをフラグなしで承認 | 拒否。確認フラグを付ければ承認 |
+| AC-18 | 承認後に再検査 | 該当する stale 診断が解消（他の診断は独立） |
+| AC-19 | 同名シンボルが複数存在 | `AMBIGUOUS_REFERENCE`、誤った自動確定なし |
+| AC-20 | リンクが指す見出しと同名の見出しを、同じ親の下に追加 | `BROKEN_REFERENCE`。既存の承認状態を別のセクションへ引き継がない |
+| AC-21 | 未対応言語・アナライザー障害 | `ANALYSIS_INCOMPLETE`、参照切れや成功と混同しない |
+| AC-22 | 異なる OS・改行コードで同じソースを解析 | 同じフィンガープリントと診断 |
+| AC-23 | ビルド制約ごとに実装を持つ関数 | 一つのシンボルとして扱い、環境によらず同じ結果 |
+| AC-24 | 二つのブランチが同じリンクを別々に承認 | マージ時に `baseline.lock` が衝突 |
+| AC-25 | syntactic モードでの解析 | `go` コマンドを起動せず、ネットワークアクセスなし |
+| AC-26 | テスト用アナライザーを追加 | コアの検査エンジンを変更せず共通モデルに統合可能 |
 
-WhiteRoom のような実際のリポジトリで試験運用し、誤検知、見逃し、手動承認の負担、解析時間を評価する。AST の変更検出と実際の仕様乖離は別指標として測定する。
+本表は検査の振る舞いを定める。コマンドや設定など、本表にない Phase 1 の完了確認は [`phase1.md`](phase1.md) に定める。
+
+WhiteRoom のような実際のリポジトリで試験運用し、誤検知、見逃し、手動承認の負担、解析時間を評価する。AST の変更検出と実際の仕様乖離は別指標として測定する。あわせて、§3.3 に挙げた設計上の特徴が運用上の価値を持つかを評価する。
 
 ## 17. Open design questions
 
-- コアの実装言語と、プラグインを配布・固定する方式。
-- シンボル ID と Markdown セクション ID の安定性、改名・移動時の扱い。
-- 言語別の正規化規則とフィンガープリント互換性。
-- 自動発見した参照のうち、変更追跡対象として承認すべき範囲。
-- ベースラインの更新を分岐・マージ時に安全に扱う方法。
-- モノレポ、ビルドタグ、条件付きコンパイル、生成コードの解析範囲。
-- 解析の完全性と CI の失敗ポリシーの初期値。
-- OSS ライセンス、配布形態、対応言語の優先順位。
+- 推定参照のうち、自動的に記録してよい範囲。一般的な語と一致する名前や、修飾のない短い名前の扱い。
+- シンボル ID の文法。SCIP のシンボル文法と互換にするか。改名・移動時の扱い。
+- セクション ID の安定性と、明示的な永続 ID の記法。Markdown アンカーの生成規則はレンダラーによって異なりうるため、解決規則を選択可能にするか。
+- 言語別の正規化規則。構文だけから計算する signature で十分か。
+- 関数以外のシンボル（型、定数、インターフェース）における signature と body の区分。既定の監視対象（§8.1）の意味がこれに依存する。
+- Go の syntactic モードの対象範囲。`_test.go`、別のパッケージを宣言する `//go:build ignore` のファイル、複数の `init` 関数の扱い。
+- ベースラインがマージで衝突したときの解消手順。
+- 外部アナライザーの配布・固定方式と、名前から実行ファイルへの対応付けを置く場所。
+- モノレポ、複数モジュール、生成コード、vendor の解析範囲。
+- precise モードで対象とするビルド構成の指定方法。
+- 解析の完全性と CI の失敗ポリシーの初期値。Phase 0 の測定結果で見直す。
+- OSS ライセンスと配布形態。
+- 配布名。`stumble` は crates.io と npm で取得済みである（2026-12 時点）。
+- 対応言語の優先順位。
 
 ## 18. Summary
 
 Stumble は、既存の Markdown を正本として維持したまま、ドキュメントとソースコード間の関連性を追跡する Documentation Drift Detector である。
 
-共通の解析基盤上に参照整合性検査と承認済み状態からの変更検査を実装し、言語固有の解析を独立したプラグインとして提供する。変更を乖離の確定と混同せず、根拠を伴ったレビュー要求として提示することを設計上の中核とする。
+共通の解析基盤上に、参照整合性検査と、承認済み状態からの変更検査を実装する。参照は、現在の状態で判定できる明示参照と、解決できた記録に基づいて判定する推定参照に分ける。変更追跡はセクションとシンボルの単位で行い、監視するフィンガープリントをリンクごとに選ぶ。
+
+言語固有の解析はコアから独立した境界の背後に置き、既定では構文解析だけを用いてビルドやネットワークアクセスを避ける。外部プロセスによる拡張は、二つ目の実装で契約を確かめてから固定する。
+
+変更を乖離の確定と混同せず、根拠を伴ったレビュー要求として提示することを設計上の中核とする。
 
 ---
 
-### Inspirations
+### References
 
-- [fiberplane/drift](https://github.com/fiberplane/drift) — 変更追跡型の Documentation Drift Detection。
-- [repowise-dev/repowise](https://github.com/repowise-dev/repowise) — コードベース解析と参照整合性検査。
+- [fiberplane/drift](https://github.com/fiberplane/drift) — 変更追跡型の Documentation Drift Detection。MIT。
+- [repowise-dev/repowise](https://github.com/repowise-dev/repowise) — コードベース索引と、文書の参照整合性検査。AGPL-3.0。
+- [Detecting Outdated Code Element References in Software Repository Documentation](https://arxiv.org/abs/2212.01479)（Tan, Wagner, Treude）— 古いコード要素参照の実態調査。
+- [Wait, wasn't that code here before? Detecting Outdated Software Documentation](https://arxiv.org/abs/2307.04291) — 同手法のツール化。変更履歴内の言及などによる誤検知を報告している。
+- [SCIP Code Intelligence Protocol](https://github.com/scip-code/scip) — シンボル ID の文法の参考。
+- [go/packages](https://pkg.go.dev/golang.org/x/tools/go/packages)、[Go Modules Reference](https://go.dev/ref/mod)、[Go Toolchains](https://go.dev/doc/toolchain) — Go の型解析とダウンロードの挙動。
 
-本書は両プロジェクトから着想を得た独立した設計案であり、既存実装の直接的な移植・統合を前提としない。既存ツールとの機能比較や実際の検出性能は、本書では再検証していない。
+Stumble は完全に独立した OSS であり、drift や repowise などの既存プロジェクトからは設計思想を参考にするに留める。フォーク、コードの移植・流用、統合は行わない。先行事例に関する記述は 2026-12 時点の各プロジェクトの公開文書に基づき、実際の検出性能は検証していない。
