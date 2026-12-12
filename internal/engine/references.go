@@ -50,7 +50,7 @@ type refKey struct{ normalized, form string }
 // checkReferences classifies and resolves the inline code of one document,
 // appends its references to refs, counts the spans that are not checked and
 // maps the resolution states to diagnostics (init-plan section 7.1).
-func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Config, recorded map[baseline.Key]*baseline.Reference, report *diag.Report, out *References) {
+func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Config, recorded map[baseline.Key]*baseline.Reference, report *diag.Report, out *References, blocking brokenLines) {
 	groups := map[refKey]*Reference{}
 	var order []*Reference
 	for _, sp := range doc.CodeSpans {
@@ -123,6 +123,9 @@ func checkReferences(doc *markdown.Document, idx *index.Index, cfg *config.Confi
 			}
 		}
 		if g.Reported {
+			if blocksAccept(g) {
+				blocking.add(doc.Path, g.Lines...)
+			}
 			shown := *g
 			shown.Text = g.Unrecorded[0]
 			if d, ok := referenceDiagnostic(&shown, cfg); ok {
@@ -146,6 +149,12 @@ func sortReferences(refs []Reference) {
 	slices.SortStableFunc(refs, func(a, b Reference) int {
 		return cmp.Or(cmp.Compare(a.Document, b.Document), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Text, b.Text))
 	})
+}
+
+// blocksAccept reports whether a reported reference is a BROKEN_REFERENCE or
+// an ANALYSIS_INCOMPLETE finding, whatever the severity of the rule is.
+func blocksAccept(g *Reference) bool {
+	return g.State == reference.StateUnsupported || (g.State == reference.StateUnresolved && g.Form == reference.FormPath)
 }
 
 // referenceDiagnostic maps a reported reference to its diagnostic. ok is

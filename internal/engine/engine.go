@@ -66,6 +66,11 @@ type Output struct {
 	Links []*LinkEval
 	// Files lists the scanned files of the repository, sorted.
 	Files []string
+
+	tree *repo.Tree
+	// blocking holds the lines of references that are broken or cannot be
+	// checked, collected before severities are applied.
+	blocking brokenLines
 }
 
 // Run scans the repository under root and checks the relative links of every
@@ -99,7 +104,7 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		return nil, err
 	}
 	report := &diag.Report{}
-	out := &Output{Report: report, Lock: lock, Files: tree.Files}
+	out := &Output{Report: report, Lock: lock, Files: tree.Files, tree: tree, blocking: brokenLines{}}
 	if o.registry != nil {
 		settings := make(map[string]analyzer.Setting, len(cfg.Analyzers))
 		for name, a := range cfg.Analyzers {
@@ -126,8 +131,8 @@ func Execute(root string, cfg *config.Config, opts ...Option) (*Output, error) {
 		}
 		docs.parsed[docPath] = doc
 		out.Documents[docPath] = doc
-		checkLinks(doc, docs, cfg, report)
-		checkReferences(doc, out.Index, cfg, recorded, report, &out.References)
+		checkLinks(doc, docs, cfg, report, out.blocking)
+		checkReferences(doc, out.Index, cfg, recorded, report, &out.References, out.blocking)
 	}
 	sortReferences(out.References.All)
 	judgeRecords(out, cfg)
@@ -312,7 +317,7 @@ func resolveLink(docPath, dest string, autoLink bool, docs *docCache) (linkOutco
 	return linkBroken, ""
 }
 
-func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, report *diag.Report) {
+func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, report *diag.Report, blocking brokenLines) {
 	severity := cfg.Severity(diag.BrokenReference)
 	// Identical broken destinations in one document become one diagnostic.
 	byDest := map[string][]int{}
@@ -344,6 +349,9 @@ func checkLinks(doc *markdown.Document, docs *docCache, cfg *config.Config, repo
 			}
 			byDest[l.Dest] = append(byDest[l.Dest], l.Line)
 		}
+	}
+	for _, dest := range order {
+		blocking.add(doc.Path, byDest[dest]...)
 	}
 	if severity == diag.Off {
 		return

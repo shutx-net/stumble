@@ -203,6 +203,10 @@ func buildContext(out *engine.Output, cfg *config.Config, q *ctxQuery) *ctxResul
 			continue
 		}
 		doc := out.Documents[st.Record.Document]
+		if doc == nil {
+			// Kept record of a document that is not scanned.
+			continue
+		}
 		for _, sp := range doc.CodeSpans {
 			if sp.Text != st.Record.Text || doc.IgnoreFile || sp.Suppressed || cfg.Ignored(doc.Path, sp.Text) {
 				continue

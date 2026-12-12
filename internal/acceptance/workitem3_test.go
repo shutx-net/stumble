@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -239,6 +240,59 @@ func TestAC26_AddTestAnalyzer(t *testing.T) {
 	rep, _ = testkit.CheckJSON(t, dir)
 	if len(rep.Analyzers) != 1 || rep.Analyzers[0].Name != "go" {
 		t.Errorf("built-in analyzers = %+v", rep.Analyzers)
+	}
+
+	// The stub symbols go through the same diagnostics as the Go ones, with no
+	// engine change: a document reference (record) and a links.toml target
+	// (accept).
+	const goID, stubID = "go:example.org/app/app:Run().", "stub:toy:Toy()."
+	testkit.Write(t, dir, "docs/guide.md",
+		"# Guide\n\n## Go\n\nThe `app.Run` function.\n\n## Stub\n\nThe `toy.Toy` function.\n")
+	testkit.Write(t, dir, linksPath,
+		tomlLink("go-link", "docs/guide.md#guide/go", goID)+tomlLink("stub-link", "docs/guide.md#guide/stub", stubID))
+	byText := func(rep testkit.Report, rule string) map[string]string {
+		m := map[string]string{}
+		for _, d := range ofRule(rep, rule) {
+			switch {
+			case d.Reference != nil && d.Target != nil:
+				m[d.Reference.Text] = d.Target.ID
+			case d.Link != "":
+				m[d.Link] = d.Target.ID
+			}
+		}
+		return m
+	}
+	rep, _ = testkit.CheckJSONWith(t, dir, withStub())
+	if got, want := byText(rep, diag.UnrecordedReference), map[string]string{"app.Run": goID, "toy.Toy": stubID}; !maps.Equal(got, want) {
+		t.Errorf("UNRECORDED_REFERENCE = %v, want %v", got, want)
+	}
+	if got, want := byText(rep, diag.UnreviewedLink), map[string]string{"go-link": goID, "stub-link": stubID}; !maps.Equal(got, want) {
+		t.Errorf("UNREVIEWED_LINK = %v, want %v", got, want)
+	}
+	if res := testkit.RunWith(t, dir, withStub(), "record"); res.Code != 0 || !strings.Contains(res.Stdout, "Recorded 2 new references") {
+		t.Fatalf("record: exit %d\n%s%s", res.Code, res.Stdout, res.Stderr)
+	}
+	if res := testkit.RunWith(t, dir, withStub(), "accept", "go-link", "stub-link"); res.Code != 0 {
+		t.Fatalf("accept: exit %d\n%s%s", res.Code, res.Stdout, res.Stderr)
+	}
+	rep, code = testkit.CheckJSONWith(t, dir, withStub())
+	if code != 0 || len(rep.Diagnostics) != 0 {
+		t.Fatalf("after record and accept: exit %d, %+v", code, rep.Diagnostics)
+	}
+
+	// A change of the code is STALE_CODE for both languages; a removed stub
+	// symbol is a BROKEN_REFERENCE for its record and its link.
+	testkit.Write(t, dir, "app/app.go", "package app\n\nfunc Run(x int) {}\n")
+	testkit.Write(t, dir, "toy/x.stub", "func Toy sig=9 body=9\ntype Shape sig=2 body=2\n")
+	rep, _ = testkit.CheckJSONWith(t, dir, withStub())
+	if got, want := byText(rep, diag.StaleCode), map[string]string{"go-link": goID, "stub-link": stubID}; !maps.Equal(got, want) {
+		t.Errorf("STALE_CODE = %v, want %v", got, want)
+	}
+	testkit.Write(t, dir, "toy/x.stub", "type Shape sig=2 body=2\n")
+	rep, _ = testkit.CheckJSONWith(t, dir, withStub())
+	broken := rep.Find(diag.BrokenReference, "docs/guide.md", 0)
+	if len(broken) != 2 {
+		t.Errorf("want BROKEN_REFERENCE for the stub record and the stub link, got %+v", rep.Diagnostics)
 	}
 }
 

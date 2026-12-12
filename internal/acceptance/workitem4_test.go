@@ -169,6 +169,37 @@ func TestAC22_LineEndingsAndOS(t *testing.T) {
 	}
 }
 
+// AC-22 (accepted state): a link accepted on LF files is still current after
+// the document and the Go source are converted to CRLF, and the report is
+// byte-identical.
+func TestAC22_AcceptedLinkSurvivesCRLF(t *testing.T) {
+	dir := trackedRepo(t)
+	// A broken link outside the linked section keeps the report non-empty.
+	replaceIn(t, dir, "docs/storage.md", "Unrelated text.", "Unrelated text, see [the missing page](missing.md).")
+	mustAccept(t, dir, "hash-algo")
+	wantNoChange(t, dir)
+	lf := testkit.Run(t, dir, "check", "--format", "json")
+	if !strings.Contains(lf.Stdout, "missing.md") || strings.Contains(lf.Stdout, "STALE_") {
+		t.Fatalf("unexpected LF report:\n%s", lf.Stdout)
+	}
+
+	for _, rel := range []string{"docs/storage.md", "internal/store/store.go"} {
+		src := testkit.Read(t, dir, rel)
+		if strings.Contains(src, "\r") {
+			t.Fatalf("%s already has CR", rel)
+		}
+		testkit.Write(t, dir, rel, strings.ReplaceAll(src, "\n", "\r\n"))
+	}
+	crlf := testkit.Run(t, dir, "check", "--format", "json")
+	if strings.Contains(crlf.Stdout, "STALE_") || strings.Contains(crlf.Stdout, "UNREVIEWED_LINK") {
+		t.Errorf("CRLF conversion produced a change diagnostic:\n%s", crlf.Stdout)
+	}
+	if lf.Code != crlf.Code || lf.Stdout != crlf.Stdout || lf.Stderr != crlf.Stderr {
+		t.Errorf("report differs between LF and CRLF:\nLF   (exit %d) %s\nCRLF (exit %d) %s", lf.Code, lf.Stdout, crlf.Code, crlf.Stdout)
+	}
+	wantNoChange(t, dir)
+}
+
 // shuffled passes the files to the Go analyzer in a random order.
 type shuffled struct {
 	*goanalyzer.Analyzer

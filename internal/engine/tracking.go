@@ -57,8 +57,9 @@ type LinkEval struct {
 	// state (only for the stale statuses).
 	SectionChanged bool
 	ChangedKinds   []string
-	// SectionBroken is true when a BROKEN_REFERENCE of a Markdown link or a
-	// record lies within the lines of the section.
+	// SectionBroken is true when a BROKEN_REFERENCE or ANALYSIS_INCOMPLETE of
+	// a Markdown link or a reference lies within the lines of the section,
+	// whatever the severities of those rules are.
 	SectionBroken bool
 }
 
@@ -96,11 +97,10 @@ func trackLinks(out *Output, cfg *config.Config, ls []links.Link) {
 			accepted[a.Link] = a
 		}
 	}
-	broken := brokenLinesOf(out.Report)
 	for _, l := range ls {
 		ev := evaluate(out, l, accepted[l.ID], schemaOK)
 		if ev.Section != nil {
-			ev.SectionBroken = broken.within(ev.Section)
+			ev.SectionBroken = out.blocking.within(ev.Section)
 		}
 		out.Links = append(out.Links, ev)
 	}
@@ -199,19 +199,15 @@ func evaluate(out *Output, l links.Link, acc *baseline.Accepted, schemaOK bool) 
 	return ev
 }
 
-// brokenLines holds the lines of BROKEN_REFERENCE diagnostics per document.
+// brokenLines holds, per document, the lines of references that are broken
+// or cannot be checked (BROKEN_REFERENCE and ANALYSIS_INCOMPLETE of Markdown
+// links, inferred references and records). The lines are collected while the
+// references are judged, before severities are applied, so `accept` does not
+// depend on a rule being reported. Suppressed references are not collected.
 type brokenLines map[string][]int
 
-func brokenLinesOf(r *diag.Report) brokenLines {
-	m := brokenLines{}
-	for _, d := range r.Diagnostics {
-		if d.Rule != diag.BrokenReference || d.Link != "" || d.Document == nil {
-			continue
-		}
-		m[d.Document.Path] = append(m[d.Document.Path], d.Document.Line)
-		m[d.Document.Path] = append(m[d.Document.Path], d.Occurrences...)
-	}
-	return m
+func (b brokenLines) add(doc string, lines ...int) {
+	b[doc] = append(b[doc], lines...)
 }
 
 func (b brokenLines) within(s *markdown.Section) bool {

@@ -14,15 +14,17 @@ import (
 // RecordStatus is the judgment of one record of baseline.lock in this run.
 type RecordStatus struct {
 	Record baseline.Reference
-	// Appears is false when the record is stale: its document is not scanned,
-	// no code span of the document has the record's text, or it repeats the
-	// key of an earlier record. `record` removes such records.
+	// Appears is false when the record is stale: its document no longer
+	// exists on disk, no code span of the scanned document has the record's
+	// text, or it repeats the key of an earlier record. `record` removes such
+	// records.
 	Appears bool
 	// Line is the line of the first code span with the record's text.
 	Line int
-	// Suppressed is true when every span with the record's text is
-	// suppressed: the text is still present, so the record is kept, but it is
-	// not judged.
+	// Suppressed is true when the record is kept but not judged: every span
+	// with the record's text is suppressed, the inline references of the
+	// document are off, or the document still exists on disk but is not
+	// scanned.
 	Suppressed bool
 	// Gone is true when the recorded target no longer exists. Incomplete is
 	// true when that cannot be told because the analysis of the target's
@@ -37,14 +39,27 @@ type RecordStatus struct {
 // judgeRecords judges every record by the existence of its recorded target
 // (init-plan section 7.2) and reports the records whose target is gone. A
 // record is judged whenever its text still appears in its document as a code
-// span, even when the span no longer classifies as a reference.
+// span, even when the span no longer classifies as a reference. A record of a
+// document whose inline references are off, or that exists but is not
+// scanned, is kept and not judged, so a change of configuration cannot clear a
+// BROKEN_REFERENCE.
 func judgeRecords(out *Output, cfg *config.Config) {
 	seen := map[baseline.Key]bool{}
 	for _, rec := range out.Lock.References {
 		st := RecordStatus{Record: rec}
 		key := baseline.Key{Document: rec.Document, Text: rec.Text}
 		doc := out.Documents[rec.Document]
-		if doc != nil && !seen[key] {
+		switch {
+		case seen[key]:
+		case doc == nil:
+			seen[key] = true
+			if out.tree != nil && out.tree.ExistsOnDisk(rec.Document) {
+				st.Appears, st.Suppressed = true, true
+			}
+		case !cfg.InlineReferences(rec.Document):
+			seen[key] = true
+			st.Appears, st.Suppressed = true, true
+		default:
 			seen[key] = true
 			for _, sp := range doc.CodeSpans {
 				if sp.Text != rec.Text {
@@ -113,6 +128,7 @@ func reportRecord(out *Output, cfg *config.Config, st *RecordStatus) {
 		return
 	}
 	rec := st.Record
+	out.blocking.add(rec.Document, st.Line)
 	form := ""
 	if c := reference.Classify(rec.Text, rec.Document, out.Index); c.Skip == "" {
 		form = c.Form

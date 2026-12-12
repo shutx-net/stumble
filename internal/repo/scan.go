@@ -128,6 +128,14 @@ func (t *Tree) IsExcluded(p string) bool {
 	return alwaysSkipped(p) || t.scan.Excluded(p)
 }
 
+// ExistsOnDisk reports whether a repository-relative path is a file on disk,
+// whether or not the scan lists it (an excluded file exists but is not
+// scanned).
+func (t *Tree) ExistsOnDisk(rel string) bool {
+	info, err := os.Stat(filepath.Join(t.root, filepath.FromSlash(rel)))
+	return err == nil && !info.IsDir()
+}
+
 // ReadFile reads a repository-relative file.
 func (t *Tree) ReadFile(rel string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(t.root, filepath.FromSlash(rel)))
