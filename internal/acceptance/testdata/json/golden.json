@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "stumble",
+    "version": "0.1.0-dev"
+  },
+  "summary": {
+    "errors": 2,
+    "warnings": 5,
+    "notices": 4,
+    "suppressed": 1,
+    "skipped": {
+      "outside_repository": 1,
+      "url": 1,
+      "excluded": 1
+    },
+    "unreported_bare_identifiers": {
+      "ambiguous": 1,
+      "unresolved": 1
+    }
+  },
+  "analyzers": [
+    {
+      "name": "go",
+      "mode": "syntactic",
+      "status": "complete"
+    },
+    {
+      "name": "stub",
+      "mode": "syntactic",
+      "status": "failed"
+    }
+  ],
+  "diagnostics": [
+    {
+      "rule": "ANALYSIS_INCOMPLETE",
+      "severity": "warning",
+      "message": "Analyzer \"stub\" failed; its code is missing from the index.",
+      "analyzer": "stub"
+    },
+    {
+      "rule": "STALE_CODE",
+      "severity": "warning",
+      "message": "ComputeHash: body fingerprint changed since acceptance.",
+      "document": {
+        "path": "docs/design.md",
+        "line": 3,
+        "section": "docs/design.md#design/alpha"
+      },
+      "link": "alpha",
+      "target": {
+        "id": "go:example.org/fixture/internal/store:ComputeHash().",
+        "path": "internal/store/store.go",
+        "line": 3
+      },
+      "changed": [
+        "body"
+      ]
+    },
+    {
+      "rule": "STALE_DOCUMENT",
+      "severity": "warning",
+      "message": "Section changed since acceptance.",
+      "document": {
+        "path": "docs/design.md",
+        "line": 7,
+        "section": "docs/design.md#design/beta"
+      },
+      "link": "beta",
+      "links": [
+        "beta"
+      ]
+    },
+    {
+      "rule": "STALE_BOTH",
+      "severity": "warning",
+      "message": "The section and Third: body fingerprint changed since acceptance; nothing is accepted implicitly.",
+      "document": {
+        "path": "docs/design.md",
+        "line": 11,
+        "section": "docs/design.md#design/gamma"
+      },
+      "link": "gamma",
+      "target": {
+        "id": "go:example.org/fixture/internal/store:Third().",
+        "path": "internal/store/store.go",
+        "line": 11
+      },
+      "changed": [
+        "body"
+      ]
+    },
+    {
+      "rule": "UNREVIEWED_LINK",
+      "severity": "notice",
+      "message": "Link has no accepted state.",
+      "document": {
+        "path": "docs/design.md",
+        "line": 15,
+        "section": "docs/design.md#design/delta"
+      },
+      "link": "delta",
+      "target": {
+        "id": "go:example.org/fixture/internal/store:Fourth().",
+        "path": "internal/store/store.go",
+        "line": 15
+      }
+    },
+    {
+      "rule": "ANALYSIS_INCOMPLETE",
+      "severity": "warning",
+      "message": "Target `ada:pkg:Proc().` cannot be checked: no analyzer serves ada code.",
+      "document": {
+        "path": "docs/design.md",
+        "line": 19,
+        "section": "docs/design.md#design/omega"
+      },
+      "link": "omega",
+      "target": {
+        "id": "ada:pkg:Proc()."
+      }
+    },
+    {
+      "rule": "BROKEN_REFERENCE",
+      "severity": "error",
+      "message": "Recorded reference `store.Retired` no longer resolves.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 3
+      },
+      "reference": {
+        "text": "store.Retired",
+        "form": "qualified",
+        "provenance": "discovered",
+        "recorded": true
+      },
+      "recorded_target": "go:example.org/fixture/internal/store:Retired()."
+    },
+    {
+      "rule": "BROKEN_REFERENCE",
+      "severity": "error",
+      "message": "Link target `missing.md` does not exist.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 5
+      },
+      "occurrences": [
+        7
+      ]
+    },
+    {
+      "rule": "AMBIGUOUS_REFERENCE",
+      "severity": "notice",
+      "message": "`Store.Put` matches 2 candidates.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 9
+      },
+      "reference": {
+        "text": "Store.Put",
+        "form": "qualified",
+        "provenance": "discovered"
+      },
+      "candidates": [
+        "go:example.org/fixture/a:Store#Put().",
+        "go:example.org/fixture/b:Store#Put()."
+      ]
+    },
+    {
+      "rule": "UNRECORDED_REFERENCE",
+      "severity": "notice",
+      "message": "`a.Store.Put` resolves to a/a.go:5 but is not recorded.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 9
+      },
+      "reference": {
+        "text": "a.Store.Put",
+        "form": "qualified",
+        "provenance": "discovered"
+      },
+      "target": {
+        "id": "go:example.org/fixture/a:Store#Put().",
+        "path": "a/a.go",
+        "line": 5
+      }
+    },
+    {
+      "rule": "UNRESOLVED_REFERENCE",
+      "severity": "notice",
+      "message": "`store.Gone` does not resolve to any symbol or file.",
+      "document": {
+        "path": "docs/guide.md",
+        "line": 9
+      },
+      "reference": {
+        "text": "store.Gone",
+        "form": "qualified",
+        "provenance": "discovered"
+      }
+    }
+  ]
+}
